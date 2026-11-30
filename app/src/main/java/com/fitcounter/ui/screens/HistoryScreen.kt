@@ -67,11 +67,15 @@ fun HistoryScreen(vm: AppViewModel, nav: NavController) {
             Spacer(Modifier.height(10.dp))
             if (entries.isEmpty()) Text("Brak wpisów tego dnia.", color = Fc.TextDim)
         }
-        items(entries, key = { it.id }) { e ->
-            EntryRow(e, data.productsById[e.productId]) {
-                IconButton(onClick = { editing = e }) { Icon(Icons.Outlined.Edit, "Edytuj", tint = Fc.TextDim) }
-                IconButton(onClick = { vm.deleteEntry(e) }) { Icon(Icons.Outlined.Delete, "Usuń", tint = Fc.TextDim) }
-            }
+        items(groupEntries(entries, data), key = { it.key }) { item ->
+            LogItemRow(
+                item, data,
+                trailingFor = { e ->
+                    IconButton(onClick = { editing = e }) { Icon(Icons.Outlined.Edit, "Edytuj", tint = Fc.TextDim) }
+                    IconButton(onClick = { vm.deleteEntry(e) }) { Icon(Icons.Outlined.Delete, "Usuń", tint = Fc.TextDim) }
+                },
+                onDeleteMeal = { vm.deleteMealLog(it.id) },
+            )
         }
     }
 

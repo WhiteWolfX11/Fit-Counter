@@ -10,6 +10,9 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.runtime.remember
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilterChip
@@ -48,6 +51,7 @@ fun GoalsScreen(vm: AppViewModel) {
     var sugars by rememberSaveable { mutableStateOf("") }
     var salt by rememberSaveable { mutableStateOf("") }
     var init by rememberSaveable { mutableStateOf(false) }
+    var pendingImport by remember { mutableStateOf<android.net.Uri?>(null) }
 
     LaunchedEffect(data.loaded) {
         if (data.loaded && !init) {
@@ -91,7 +95,7 @@ fun GoalsScreen(vm: AppViewModel) {
             Button(
                 onClick = {
                     vm.saveGoals(
-                        Goals(
+                        data.goals.copy(
                             kcal = kcal.toAmount() ?: 2000.0, protein = protein.toAmount() ?: 0.0, fat = fat.toAmount() ?: 0.0,
                             carbs = carbs.toAmount() ?: 0.0, fiber = fiber.toAmount() ?: 0.0,
                             sugarsMax = sugars.toAmount() ?: 50.0, saltMax = salt.toAmount() ?: 5.0,
@@ -143,7 +147,39 @@ fun GoalsScreen(vm: AppViewModel) {
             Text("• Zdjęcie – ML Kit Subject Segmentation (usuwanie tła, offline) + lekkie upiększanie", style = MaterialTheme.typography.bodySmall)
             Text("Modele działają tylko wtedy, gdy robisz zdjęcie – nie zużywają baterii w tle.", color = Fc.TextDim, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 6.dp))
         }
+        SectionTitle("Kopia zapasowa")
+        val exportProducts = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/zip")) { uri -> uri?.let { vm.exportBackup(it, full = false) } }
+        val exportFull = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/zip")) { uri -> uri?.let { vm.exportBackup(it, full = true) } }
+        val importLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> uri?.let { pendingImport = it } }
+        FcCard(Modifier.fillMaxWidth()) {
+            Text("Plik ZIP ze zdjęciami. Możesz go zapisać na Dysku Google albo przenieść na inny telefon.", color = Fc.TextDim, style = MaterialTheme.typography.bodySmall)
+            val date = java.time.LocalDate.now().toString()
+            OutlinedButton(onClick = { exportFull.launch("fitcounter-kopia-$date.zip") }, modifier = Modifier.fillMaxWidth().padding(top = 8.dp)) { Text("Eksportuj wszystko (historia, cele, waga)") }
+            OutlinedButton(onClick = { exportProducts.launch("fitcounter-produkty-$date.zip") }, modifier = Modifier.fillMaxWidth()) { Text("Eksportuj tylko bazę produktów") }
+            OutlinedButton(onClick = { importLauncher.launch(arrayOf("application/zip", "application/octet-stream", "*/*")) }, modifier = Modifier.fillMaxWidth()) { Text("Importuj z pliku…") }
+        }
+
+        SectionTitle("Aktualizacje")
+        FcCard(Modifier.fillMaxWidth()) {
+            val preview by vm.previewChannel.collectAsStateWithLifecycle()
+            Text("Wersja: build ${com.fitcounter.BuildConfig.VERSION_CODE}", style = MaterialTheme.typography.bodyMedium)
+            Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                Text("Wersje testowe (z otwartych PR)", Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)
+                androidx.compose.material3.Switch(preview, { vm.setPreviewChannel(it) })
+            }
+            OutlinedButton(onClick = { vm.checkForUpdates(manual = true) }, modifier = Modifier.fillMaxWidth()) { Text("Sprawdź teraz") }
+        }
         TextButton(onClick = { vm.seedDemo() }, modifier = Modifier.padding(top = 8.dp)) { Text("Wczytaj dane demo (tylko gdy baza jest pusta)") }
         Spacer(Modifier.height(24.dp))
+    }
+
+    pendingImport?.let { uri ->
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { pendingImport = null },
+            title = { Text("Importować kopię?") },
+            text = { Text("Pełna kopia ZASTĄPI wszystkie obecne dane (produkty, historię, cele). Plik z samą bazą produktów tylko dopisze nowe produkty.") },
+            confirmButton = { TextButton(onClick = { pendingImport = null; vm.importBackup(uri) }) { Text("Importuj") } },
+            dismissButton = { TextButton(onClick = { pendingImport = null }) { Text("Anuluj") } },
+        )
     }
 }

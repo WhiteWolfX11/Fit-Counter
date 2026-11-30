@@ -33,11 +33,17 @@ import com.fitcounter.ui.components.Pill
 import com.fitcounter.ui.components.ProductRow
 import com.fitcounter.ui.components.filterBy
 import com.fitcounter.ui.theme.Fc
+import com.fitcounter.ui.components.SectionTitle
+import com.fitcounter.logic.fmt
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 
 @Composable
 fun ProductsScreen(vm: AppViewModel, nav: NavController) {
     val data by vm.data.collectAsStateWithLifecycle()
     var q by rememberSaveable { mutableStateOf("") }
+    var tab by rememberSaveable { mutableStateOf(0) }
     Box(Modifier.fillMaxSize()) {
         LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp, 16.dp, 16.dp, 96.dp)) {
             item {
@@ -48,12 +54,33 @@ fun ProductsScreen(vm: AppViewModel, nav: NavController) {
                     placeholder = { Text("Szukaj po nazwie lub kodzie") }, singleLine = true, modifier = Modifier.fillMaxWidth(),
                 )
                 Spacer(Modifier.height(8.dp))
+                SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+                    SegmentedButton(tab == 0, { tab = 0 }, SegmentedButtonDefaults.itemShape(0, 2)) { Text("Mam w domu") }
+                    SegmentedButton(tab == 1, { tab = 1 }, SegmentedButtonDefaults.itemShape(1, 2)) { Text("Baza produktów") }
+                }
+                Spacer(Modifier.height(8.dp))
                 if (data.products.isEmpty()) Text("Brak produktów. Dodaj pierwszy przyciskiem poniżej.", color = Fc.TextDim)
             }
-            items(data.products.filterBy(q), key = { it.id }) { p ->
-                ProductRow(p, onClick = { nav.navigate(Routes.product(p.id)) }) {
-                    if (data.openPackageOf(p.id) != null) Pill("otwarta", Fc.Accent)
+            val list = data.products.filter { !it.isReadyMeal }.filterBy(q)
+            if (tab == 1) {
+                items(list, key = { it.id }) { p ->
+                    val n = data.instancesOf(p.id).size
+                    ProductRow(p, onClick = { nav.navigate(Routes.product(p.id)) }) {
+                        if (n > 0) Pill("w domu: $n", Fc.Accent)
+                    }
                 }
+            } else {
+                val ids = list.map { it.id }.toSet()
+                val inst = data.packages.filter { it.isOpen && it.productId in ids }
+                val opened = inst.filter { it.isOpened }.sortedBy { it.expiresAt ?: Long.MAX_VALUE }
+                val stock = inst.filter { !it.isOpened }.sortedBy { it.expiresAt ?: Long.MAX_VALUE }
+                if (inst.isEmpty()) item {
+                    Text("Nie masz nic w zapasie. Wejdź w produkt i dodaj zakup (z datą ważności), albo rozpocznij paczkę.", color = Fc.TextDim)
+                }
+                if (opened.isNotEmpty()) item { SectionTitle("Otwarte (${opened.size})") }
+                items(opened, key = { "o" + it.id }) { pkg -> InstanceRow(data, pkg) { nav.navigate(Routes.product(pkg.productId)) } }
+                if (stock.isNotEmpty()) item { SectionTitle("W zapasie (${stock.size})") }
+                items(stock, key = { "s" + it.id }) { pkg -> InstanceRow(data, pkg) { nav.navigate(Routes.product(pkg.productId)) } }
             }
         }
         ExtendedFloatingActionButton(
@@ -62,5 +89,21 @@ fun ProductsScreen(vm: AppViewModel, nav: NavController) {
             containerColor = Fc.Accent, contentColor = Fc.Bg,
             modifier = Modifier.align(Alignment.BottomEnd).padding(16.dp),
         )
+    }
+}
+
+@Composable
+fun InstanceRow(data: com.fitcounter.ui.AppData, pkg: com.fitcounter.data.FoodPackage, onClick: () -> Unit) {
+    val p = data.productsById[pkg.productId] ?: return
+    val u = data.usage(pkg)
+    val sub = listOfNotNull(
+        if (pkg.isOpened) "zostało ${u.remaining.fmt()} g" else "${pkg.weight.fmt()} g",
+        com.fitcounter.ui.components.expiryText(pkg.expiresAt),
+    ).joinToString(" · ")
+    ProductRow(p, sub = sub, onClick = onClick) {
+        pkg.expiresAt?.let { e ->
+            val d = com.fitcounter.ui.components.daysLeft(e)
+            if (d <= 2) Pill(if (d < 0) "po terminie" else "${d} d", com.fitcounter.ui.components.expiryColor(e))
+        }
     }
 }

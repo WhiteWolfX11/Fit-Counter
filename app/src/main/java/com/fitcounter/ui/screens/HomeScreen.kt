@@ -131,6 +131,13 @@ fun HomeScreen(vm: AppViewModel, nav: NavController) {
             }
         }
 
+        val expiring = data.packages.filter { it.isOpen && it.expiresAt != null && com.fitcounter.ui.components.daysLeft(it.expiresAt) <= 2 }
+            .sortedBy { it.expiresAt }
+        if (expiring.isNotEmpty()) {
+            item { SectionTitle("Kończy się termin (${expiring.size})") }
+            items(expiring, key = { "x" + it.id }) { pkg -> InstanceRow(data, pkg) { nav.navigate(Routes.product(pkg.productId)) } }
+        }
+
         val open = data.openPackages
         if (open.isNotEmpty()) {
             item { SectionTitle("Rozpoczęte paczki (${open.size})") }
@@ -179,7 +186,7 @@ fun HomeScreen(vm: AppViewModel, nav: NavController) {
         val todays = data.entriesFor(today)
         item { SectionTitle("Dzisiejsze wpisy") { TextButton(onClick = { nav.navigate(Routes.HISTORY) }) { Text("Historia") } } }
         if (todays.isEmpty()) item { Text("Brak wpisów – połóż coś na wadze i kliknij „Zważyłem – dodaj”.", color = Fc.TextDim) }
-        items(todays.take(8), key = { "e" + it.id }) { e -> EntryRow(e, data.productsById[e.productId]) }
+        items(groupEntries(todays, data).take(10), key = { it.key }) { item -> LogItemRow(item, data) }
         item { Spacer(Modifier.height(24.dp)) }
     }
 
@@ -218,7 +225,8 @@ fun EntryRow(e: com.fitcounter.data.Entry, product: com.fitcounter.data.Product?
             }
             Text(
                 java.time.Instant.ofEpochMilli(e.timestamp).atZone(java.time.ZoneId.systemDefault()).toLocalTime()
-                    .format(DateTimeFormatter.ofPattern("HH:mm")) + " · ${e.grams.fmt()} g" + kindLabel,
+                    .format(DateTimeFormatter.ofPattern("HH:mm")) +
+                    (if (product?.isReadyMeal == true) " · ${(e.grams / 100).fmt(1)} porcji" else " · ${e.grams.fmt()} g") + kindLabel,
                 style = MaterialTheme.typography.bodySmall, color = Fc.TextDim,
             )
         }

@@ -39,7 +39,9 @@ jobs:
           else TAG=preview; PRE="--prerelease"; TITLE="Fit Counter – wersja testowa (${GITHUB_REF_NAME})"; fi
           gh release delete "$TAG" -y --cleanup-tag || true
           gh release create "$TAG" FitCounter.apk --target "$GITHUB_SHA" $PRE --title "$TITLE" \
-            --notes "Build #${GITHUB_RUN_NUMBER} z gałęzi ${GITHUB_REF_NAME} (${GITHUB_SHA::7}). Otwórz tę stronę na telefonie, pobierz FitCounter.apk i zainstaluj."
+            --notes "versionCode=${GITHUB_RUN_NUMBER}
+
+Build #${GITHUB_RUN_NUMBER} z gałęzi ${GITHUB_REF_NAME} (${GITHUB_SHA::7}). Otwórz tę stronę na telefonie, pobierz FitCounter.apk i zainstaluj."
 
   smoke-test:
     needs: build

@@ -37,6 +37,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -52,6 +53,14 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavController
 import com.fitcounter.data.Meal
+import com.fitcounter.data.Product
+import com.fitcounter.data.ProductKind
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
+import androidx.compose.runtime.saveable.rememberSaveable
+import com.fitcounter.ui.components.AmountDialog
 import com.fitcounter.logic.Nutrients
 import com.fitcounter.logic.fmt
 import com.fitcounter.logic.forGrams
@@ -69,16 +78,46 @@ import com.fitcounter.ui.theme.Fc
 @Composable
 fun MealsScreen(vm: AppViewModel, nav: NavController) {
     val data by vm.data.collectAsStateWithLifecycle()
+    var tab by rememberSaveable { mutableIntStateOf(0) }
+    var readyEdit by remember { mutableStateOf<Product?>(null) }
+    var readyEat by remember { mutableStateOf<Product?>(null) }
     Box(Modifier.fillMaxSize()) {
         LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp, 16.dp, 16.dp, 96.dp)) {
             item {
                 Text("Posiłki", style = MaterialTheme.typography.headlineLarge)
+                Spacer(Modifier.height(8.dp))
+                SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+                    SegmentedButton(tab == 0, { tab = 0 }, SegmentedButtonDefaults.itemShape(0, 2)) { Text("Własne") }
+                    SegmentedButton(tab == 1, { tab = 1 }, SegmentedButtonDefaults.itemShape(1, 2)) { Text("Gotowe") }
+                }
+                Spacer(Modifier.height(8.dp))
                 Text(
-                    "Zapisz stały zestaw produktów w kolejności, w jakiej je ważysz. Aplikacja poda je po kolei – wpisujesz tylko gramy.",
+                    if (tab == 0) "Zestaw produktów w kolejności, w jakiej je ważysz. Aplikacja poda je po kolei – wpisujesz tylko gramy."
+                    else "Gotowe dania, np. z fast foodu – wartości na porcję wpisujesz raz (np. z Google), potem dodajesz jednym kliknięciem.",
                     color = Fc.TextDim, style = MaterialTheme.typography.bodyMedium,
                 )
                 Spacer(Modifier.height(12.dp))
             }
+            if (tab == 1) {
+                val ready = data.products.filter { it.isReadyMeal }
+                if (ready.isEmpty()) item { Text("Brak gotowych posiłków.", color = Fc.TextDim) }
+                items(ready, key = { "r" + it.id }) { p ->
+                    FcCard(Modifier.fillMaxWidth().padding(bottom = 10.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Column(Modifier.weight(1f)) {
+                                Text(p.name, style = MaterialTheme.typography.titleLarge)
+                                if (p.brand.isNotBlank()) Text(p.brand, color = Fc.TextDim, style = MaterialTheme.typography.bodySmall)
+                            }
+                            IconButton(onClick = { readyEdit = p }) { Icon(Icons.Outlined.Edit, "Edytuj") }
+                        }
+                        MacroPills(p.kcal, p.protein, p.fat, p.carbs, Modifier.padding(top = 6.dp))
+                        Button(
+                            onClick = { readyEat = p }, modifier = Modifier.fillMaxWidth().padding(top = 10.dp),
+                            colors = ButtonDefaults.buttonColors(containerColor = Fc.Accent),
+                        ) { Icon(Icons.Outlined.PlayArrow, null); Spacer(Modifier.width(6.dp)); Text("Zjadłem") }
+                    }
+                }
+            } else {
             if (data.meals.isEmpty()) item { Text("Nie masz jeszcze zapisanych posiłków.", color = Fc.TextDim) }
             items(data.meals, key = { it.id }) { meal ->
                 val items = data.itemsOf(meal.id)
@@ -100,11 +139,78 @@ fun MealsScreen(vm: AppViewModel, nav: NavController) {
                     ) { Icon(Icons.Outlined.PlayArrow, null); Spacer(Modifier.width(6.dp)); Text("Jem ten posiłek") }
                 }
             }
+            }
         }
         ExtendedFloatingActionButton(
-            onClick = { nav.navigate(Routes.editMeal(0)) }, icon = { Icon(Icons.Outlined.Add, null) }, text = { Text("Nowy posiłek") },
+            onClick = { if (tab == 0) nav.navigate(Routes.editMeal(0)) else readyEdit = Product(name = "", kind = ProductKind.READY_MEAL) },
+            icon = { Icon(Icons.Outlined.Add, null) }, text = { Text(if (tab == 0) "Nowy posiłek" else "Gotowy posiłek") },
             containerColor = Fc.Accent, contentColor = Fc.Bg, modifier = Modifier.align(Alignment.BottomEnd).padding(16.dp),
         )
+    }
+    ReadyMealDialogs(vm, readyEdit, readyEat, { readyEdit = null }, { readyEat = null })
+}
+
+@Composable
+private fun ReadyMealDialogs(vm: AppViewModel, edit: Product?, eat: Product?, closeEdit: () -> Unit, closeEat: () -> Unit) {
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    if (edit != null) {
+        var name by remember { mutableStateOf(edit.name) }
+        var place by remember { mutableStateOf(edit.brand) }
+        val f = remember(edit) {
+            mutableStateListOf(
+                *listOf(edit.kcal, edit.protein, edit.fat, edit.carbs, edit.sugars, edit.fiber, edit.salt)
+                    .map { if (it == 0.0 && edit.id == 0L) "" else it.fmt(1).removeSuffix(",0") }.toTypedArray()
+            )
+        }
+        val labels = listOf("Kalorie" to "kcal", "Białko" to "g", "Tłuszcz" to "g", "Węglowodany" to "g", "Cukry" to "g", "Błonnik" to "g", "Sól" to "g")
+        AlertDialog(
+            onDismissRequest = closeEdit,
+            title = { Text(if (edit.id == 0L) "Gotowy posiłek" else "Edytuj gotowy posiłek") },
+            text = {
+                Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(name, { name = it }, label = { Text("Nazwa (np. Zestaw Big Mac)") }, singleLine = true)
+                    OutlinedTextField(place, { place = it }, label = { Text("Skąd (np. McDonald's)") }, singleLine = true)
+                    TextButton(enabled = name.isNotBlank(), onClick = {
+                        val q = android.net.Uri.encode("$name $place kalorie białko tłuszcz węglowodany")
+                        runCatching { ctx.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse("https://www.google.com/search?q=$q"))) }
+                    }) { Text("Szukaj wartości w Google") }
+                    Text("Wartości na 1 porcję", style = MaterialTheme.typography.labelSmall, color = Fc.TextDim)
+                    labels.chunked(2).forEachIndexed { row, pair ->
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            pair.forEachIndexed { col, (l, unit) ->
+                                val i = row * 2 + col
+                                NumberField(f[i], { f[i] = it }, l, Modifier.weight(1f), suffix = unit)
+                            }
+                        }
+                    }
+                    if (edit.id != 0L) TextButton(onClick = { vm.deleteProduct(edit.id); closeEdit() }) { Text("Usuń", color = Fc.Danger) }
+                }
+            },
+            confirmButton = {
+                TextButton(enabled = name.isNotBlank() && (f[0].toAmount() ?: 0.0) > 0, onClick = {
+                    val v = f.map { it.toAmount() ?: 0.0 }
+                    vm.launch {
+                        vm.saveProduct(
+                            edit.copy(
+                                name = name.trim(), brand = place.trim(), kind = ProductKind.READY_MEAL, packageWeight = 100.0,
+                                kcal = v[0], protein = v[1], fat = v[2], carbs = v[3], sugars = v[4], fiber = v[5], salt = v[6],
+                            )
+                        )
+                    }
+                    closeEdit()
+                }) { Text("Zapisz") }
+            },
+            dismissButton = { TextButton(onClick = closeEdit) { Text("Anuluj") } },
+        )
+    }
+    if (eat != null) {
+        AmountDialog(eat, null, "Zjedzone", "Dodaj", initialGrams = 100.0, showOpenSwitch = false, onDismiss = closeEat) { grams, _ ->
+            vm.launch {
+                vm.logFood(eat.id, grams, openNewIfNone = false)
+                vm.toast("Dodano ${eat.name}")
+            }
+            closeEat()
+        }
     }
 }
 
@@ -183,6 +289,7 @@ fun MealRunScreen(vm: AppViewModel, nav: NavController, mealId: Long) {
     var saveTemplate by remember { mutableStateOf(true) }
     var picker by remember { mutableStateOf(false) }
     val logged = remember { mutableStateListOf<Pair<Long, Double>>() }
+    var mealLogId by remember { mutableStateOf<Long?>(null) }
 
     LaunchedEffect(data.loaded) {
         if (steps.isEmpty() && data.loaded) steps.addAll(data.itemsOf(mealId).map { EditItem(it.productId, it.grams.fmt()) })
@@ -231,7 +338,8 @@ fun MealRunScreen(vm: AppViewModel, nav: NavController, mealId: Long) {
                     if (g <= 0) { step++; return@Button }
                     busy = true
                     vm.launch {
-                        val ok = vm.logFood(cur.productId, g, openNewIfNone = true)
+                        val logId = mealLogId ?: vm.startMealLog(meal.name, meal.id).also { mealLogId = it }
+                        val ok = vm.logFood(cur.productId, g, openNewIfNone = true, mealLogId = logId)
                         busy = false
                         if (ok) { logged += cur.productId to g; step++ }
                     }

@@ -18,6 +18,7 @@ class MainActivity : ComponentActivity() {
         // Używane przez automatyczny test w CI (zrzuty ekranu): dane demo i ekran startowy.
         if (savedInstanceState == null && intent.getBooleanExtra("seed_demo", false)) vm.seedDemo()
         val startRoute = intent.getStringExtra("start_route")
+        if (savedInstanceState == null && startRoute == null) vm.checkForUpdates(manual = false)
         setContent {
             FitTheme { FitApp(vm, startRoute) }
         }

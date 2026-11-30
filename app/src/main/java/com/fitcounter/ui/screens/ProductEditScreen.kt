@@ -70,6 +70,8 @@ import com.fitcounter.ai.ImageUtils
 import com.fitcounter.ai.LabelOcr
 import com.fitcounter.ai.ProductImageProcessor
 import com.fitcounter.data.Product
+import com.fitcounter.data.ProductKind
+import androidx.compose.material3.FilterChip
 import com.fitcounter.logic.LabelParser
 import com.fitcounter.logic.fmt
 import com.fitcounter.logic.toAmount
@@ -105,6 +107,9 @@ fun ProductEditScreen(vm: AppViewModel, nav: NavController, productId: Long, ini
     val aiFilled = remember { mutableStateMapOf<F, Boolean>() }
     var imagePath by rememberSaveable { mutableStateOf<String?>(null) }
     var openNow by rememberSaveable { mutableStateOf(true) }
+    var kind by rememberSaveable { mutableStateOf(ProductKind.PACKAGE) }
+    var pieces by rememberSaveable { mutableStateOf("") }
+    var boughtWeight by rememberSaveable { mutableStateOf("") }
     var autoFlowStarted by rememberSaveable { mutableStateOf(false) }
 
     var ocrBusy by remember { mutableStateOf(false) }
@@ -125,6 +130,7 @@ fun ProductEditScreen(vm: AppViewModel, nav: NavController, productId: Long, ini
             val p = data.productsById[productId] ?: return@LaunchedEffect
             loadedFrom = p
             name = p.name; brand = p.brand; barcode = p.barcode.orEmpty(); weight = p.packageWeight.fmt()
+            kind = p.kind; pieces = if (p.pieces > 0) p.pieces.toString() else ""
             imagePath = p.imagePath
             values[F.KCAL] = p.kcal.fmt(); values[F.PROTEIN] = p.protein.fmt(1); values[F.FAT] = p.fat.fmt(1)
             values[F.SAT] = p.saturatedFat.fmt(1); values[F.CARBS] = p.carbs.fmt(1); values[F.SUGARS] = p.sugars.fmt(1)
@@ -156,12 +162,13 @@ fun ProductEditScreen(vm: AppViewModel, nav: NavController, productId: Long, ini
         photoBusy = true; photoInfo = null
         try {
             val bmp = withContext(Dispatchers.IO) { ImageUtils.load(context, uri, 1280) } ?: error("Nie można wczytać zdjęcia")
-            // Podpowiedź nazwy: największy napis z przodu opakowania
-            if (name.isBlank()) runCatching {
+            // Podpowiedź nazwy, marki i gramatury z frontu opakowania
+            runCatching {
                 val front = LabelOcr.recognize(bmp)
-                val biggest = front.lines.filter { it.text.count(Char::isLetter) >= 3 }.sortedByDescending { it.height }.take(2)
-                    .sortedBy { it.top }.joinToString(" ") { it.text.trim() }
-                if (biggest.isNotBlank()) name = biggest.lowercase().replaceFirstChar { it.uppercase() }
+                val g = LabelParser.guessFront(front.lines)
+                if (name.isBlank()) g.name?.let { name = it }
+                if (brand.isBlank()) g.brand?.let { brand = it }
+                if (weight.isBlank()) g.weight?.let { weight = it.fmt() }
             }
             val res = ProductImageProcessor.process(bmp)
             previewBitmap = res.bitmap
@@ -234,12 +241,17 @@ fun ProductEditScreen(vm: AppViewModel, nav: NavController, productId: Long, ini
             sugars = values[F.SUGARS]?.toAmount() ?: 0.0,
             fiber = values[F.FIBER]?.toAmount() ?: 0.0,
             salt = values[F.SALT]?.toAmount() ?: 0.0,
-            packageWeight = weight.toAmount()?.takeIf { it > 0 } ?: 100.0,
+            packageWeight = if (kind == ProductKind.BY_WEIGHT) (weight.toAmount() ?: 0.0) else (weight.toAmount()?.takeIf { it > 0 } ?: 100.0),
+            kind = kind,
+            pieces = if (kind == ProductKind.PIECES) (pieces.toAmount()?.toInt() ?: 0) else 0,
             imagePath = imagePath,
             createdAt = loadedFrom?.createdAt ?: System.currentTimeMillis(),
         )
         val id = vm.saveProduct(p)
-        if (isNew && openNow) vm.openPackage(id, p.packageWeight)
+        if (isNew && openNow) {
+            if (kind == ProductKind.BY_WEIGHT) boughtWeight.toAmount()?.let { vm.addInstance(id, it, System.currentTimeMillis(), null, opened = true) }
+            else vm.openPackage(id, p.packageWeight)
+        }
         vm.toast(if (isNew) "Dodano ${p.name}" else "Zapisano zmiany")
         nav.popBackStack()
         if (isNew) nav.navigate(Routes.product(id))
@@ -307,9 +319,30 @@ fun ProductEditScreen(vm: AppViewModel, nav: NavController, productId: Long, ini
         StepHeader(4, "Sprawdź dane", done = name.isNotBlank() && values[F.KCAL] != null)
         OutlinedTextField(name, { name = it }, label = { Text("Nazwa") }, singleLine = true, modifier = Modifier.fillMaxWidth())
         Spacer(Modifier.height(8.dp))
+        OutlinedTextField(brand, { brand = it }, label = { Text("Marka") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+        Spacer(Modifier.height(10.dp))
+        Text("Rodzaj", style = MaterialTheme.typography.labelSmall, color = Fc.TextDim)
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            FilterChip(kind == ProductKind.PACKAGE, { kind = ProductKind.PACKAGE }, { Text("Paczka") })
+            FilterChip(kind == ProductKind.PIECES, { kind = ProductKind.PIECES }, { Text("Na sztuki") })
+            FilterChip(kind == ProductKind.BY_WEIGHT, { kind = ProductKind.BY_WEIGHT }, { Text("Na wagę") })
+        }
+        Text(
+            when (kind) {
+                ProductKind.PIECES -> "Np. chleb, ciastka – wpisujesz ile sztuk zjadłeś, a aplikacja liczy gramy."
+                ProductKind.BY_WEIGHT -> "Np. szynka, ser z lady – bez stałej gramatury, wagę podajesz przy zakupie."
+                else -> "Paczka o stałej gramaturze."
+            },
+            color = Fc.TextDim, style = MaterialTheme.typography.bodySmall,
+        )
+        Spacer(Modifier.height(8.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            OutlinedTextField(brand, { brand = it }, label = { Text("Marka") }, singleLine = true, modifier = Modifier.weight(1f))
-            NumberField(weight, { weight = it }, "Waga paczki", Modifier.weight(1f), suffix = "g")
+            if (kind != ProductKind.BY_WEIGHT) NumberField(weight, { weight = it }, "Waga paczki", Modifier.weight(1f), suffix = "g")
+            if (kind == ProductKind.PIECES) NumberField(pieces, { pieces = it.filter(Char::isDigit) }, "Sztuk w paczce", Modifier.weight(1f), suffix = "szt.")
+        }
+        if (kind == ProductKind.PIECES) {
+            val pw = (weight.toAmount() ?: 0.0) / (pieces.toAmount()?.takeIf { it > 0 } ?: 1.0)
+            if ((pieces.toAmount() ?: 0.0) > 0) Text("1 sztuka ≈ ${pw.fmt(1)} g", color = Fc.TextDim, style = MaterialTheme.typography.bodySmall)
         }
         Spacer(Modifier.height(12.dp))
         FcCard(Modifier.fillMaxWidth()) {
@@ -330,8 +363,9 @@ fun ProductEditScreen(vm: AppViewModel, nav: NavController, productId: Long, ini
         if (isNew) {
             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 8.dp)) {
                 Checkbox(openNow, { openNow = it })
-                Text("Rozpocznij paczkę od razu")
+                Text(if (kind == ProductKind.BY_WEIGHT) "Mam to w domu (otwarte)" else "Rozpocznij paczkę od razu")
             }
+            if (openNow && kind == ProductKind.BY_WEIGHT) NumberField(boughtWeight, { boughtWeight = it }, "Waga kupionego kawałka", Modifier.fillMaxWidth(), suffix = "g")
         }
         Spacer(Modifier.height(12.dp))
         Button(
