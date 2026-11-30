@@ -213,7 +213,7 @@ private fun PackageSection(vm: AppViewModel, product: Product, u: PackageUsage) 
 
     SectionTitle("Rozpoczęta paczka · od ${dateStr(pkg.openedAt)}")
     FcCard(Modifier.fillMaxWidth()) {
-        val pct = if (pkg.weight > 0) sliderValue / pkg.weight * 100 else 0f
+        val pct = if (pkg.weight > 0) sliderValue / pkg.weight.toFloat() * 100f else 0f
         Row(verticalAlignment = Alignment.Bottom) {
             Text("${pct.roundToInt()}%", fontSize = 40.sp, fontWeight = FontWeight.Bold, color = Fc.Accent)
             Spacer(Modifier.width(10.dp))
