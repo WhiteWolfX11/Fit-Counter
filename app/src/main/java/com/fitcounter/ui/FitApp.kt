@@ -79,9 +79,6 @@ fun FitApp(vm: AppViewModel, startRoute: String? = null) {
     val overflow by vm.overflow.collectAsStateWithLifecycle()
 
     LaunchedEffect(Unit) { vm.messages.collect { snackbar.showSnackbar(it) } }
-    LaunchedEffect(startRoute) {
-        if (startRoute != null && startRoute != Routes.HOME) nav.navigate(startRoute)
-    }
 
     val backStack by nav.currentBackStackEntryAsState()
     val current = backStack?.destination?.route
@@ -115,7 +112,7 @@ fun FitApp(vm: AppViewModel, startRoute: String? = null) {
             }
         },
     ) { inner ->
-        AppNavHost(nav, vm, Modifier.padding(inner))
+        AppNavHost(nav, vm, Modifier.padding(inner), startRoute)
     }
 
     overflow?.let { q ->
@@ -144,7 +141,7 @@ fun FitApp(vm: AppViewModel, startRoute: String? = null) {
 
 
 @Composable
-private fun AppNavHost(nav: NavHostController, vm: AppViewModel, modifier: Modifier) {
+private fun AppNavHost(nav: NavHostController, vm: AppViewModel, modifier: Modifier, startRoute: String?) {
     NavHost(nav, startDestination = Routes.HOME, modifier = modifier) {
         composable(Routes.HOME) { HomeScreen(vm, nav) }
         composable(Routes.PRODUCTS) { ProductsScreen(vm, nav) }
@@ -173,5 +170,8 @@ private fun AppNavHost(nav: NavHostController, vm: AppViewModel, modifier: Modif
         composable("runMeal/{id}", arguments = listOf(navArgument("id") { type = NavType.LongType })) {
             MealRunScreen(vm, nav, it.arguments?.getLong("id") ?: 0L)
         }
+    }
+    LaunchedEffect(Unit) {
+        if (startRoute != null && startRoute != Routes.HOME) runCatching { nav.navigate(startRoute) }
     }
 }

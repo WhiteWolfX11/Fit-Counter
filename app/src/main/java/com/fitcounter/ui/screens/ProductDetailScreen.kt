@@ -136,7 +136,7 @@ fun ProductDetailScreen(vm: AppViewModel, nav: NavController, productId: Long) {
             closed.take(5).forEach { p ->
                 val u = data.usage(p)
                 Text(
-                    "${dateStr(p.openedAt)} – ${dateStr(p.closedAt ?: 0)} · zjedzone ${u.eaten.fmt()} g · oddane ${(u.given + u.wasted).fmt()} g",
+                    "${dateStr(p.openedAt)} – ${dateStr(p.closedAt ?: 0L)} · zjedzone ${u.eaten.fmt()} g · oddane ${(u.given + u.wasted).fmt()} g",
                     color = Fc.TextDim, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(vertical = 2.dp),
                 )
             }

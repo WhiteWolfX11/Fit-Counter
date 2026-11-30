@@ -143,7 +143,7 @@ fun ProductThumb(product: Product?, size: Dp = 52.dp, modifier: Modifier = Modif
     ) {
         val path = product?.imagePath
         if (path != null && File(path).exists()) {
-            AsyncImage(model = File(path), contentDescription = product.name, contentScale = ContentScale.Fit, modifier = Modifier.fillMaxSize().padding(size / 14))
+            AsyncImage(model = File(path), contentDescription = product?.name, contentScale = ContentScale.Fit, modifier = Modifier.fillMaxSize().padding(size / 14))
         } else {
             Text(
                 (product?.name ?: "?").take(2).uppercase(),
@@ -174,7 +174,7 @@ fun NumberField(value: String, onChange: (String) -> Unit, label: String, modifi
         onValueChange = { s -> onChange(s.filter { it.isDigit() || it == ',' || it == '.' }) },
         label = { Text(label) },
         singleLine = true,
-        suffix = suffix?.let { { Text(it) } },
+        suffix = if (suffix != null) { { Text(suffix) } } else null,
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
         modifier = modifier,
         isError = highlight,
