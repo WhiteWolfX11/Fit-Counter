@@ -8,7 +8,7 @@ import androidx.room.RoomDatabase
 @Database(
     entities = [Product::class, FoodPackage::class, Entry::class, Meal::class, MealItem::class, Goals::class],
     version = 1,
-    exportSchema = true,
+    exportSchema = false,
 )
 abstract class AppDatabase : RoomDatabase() {
     abstract fun dao(): FitDao
