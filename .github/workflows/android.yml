@@ -68,3 +68,11 @@ jobs:
         with:
           name: screenshots
           path: screens/
+      - name: Zapisz zrzuty na gałęzi ci-screenshots
+        if: always() && github.event_name == 'push'
+        run: |
+          cd screens
+          git init -q -b ci-screenshots
+          git -c user.name=ci -c user.email=ci@localhost add -A
+          git -c user.name=ci -c user.email=ci@localhost commit -qm "Zrzuty ekranu ${GITHUB_SHA::7}"
+          git push -qf "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${GITHUB_REPOSITORY}.git" ci-screenshots
