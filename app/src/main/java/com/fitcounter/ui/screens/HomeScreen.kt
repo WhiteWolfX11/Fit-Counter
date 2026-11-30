@@ -95,9 +95,9 @@ fun HomeScreen(vm: AppViewModel, nav: NavController) {
                 MacroBar("Węglowodany", eaten.carbs, g.carbs, Fc.Carbs)
                 Spacer(Modifier.height(10.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    MacroBar("Błonnik", eaten.fiber, g.fiber, Fc.Fiber, Modifier.weight(1f))
-                    MacroBar("Cukry", eaten.sugars, g.sugarsMax, Fc.Fat, Modifier.weight(1f), isLimit = true)
-                    MacroBar("Sól", eaten.salt, g.saltMax, Fc.Given, Modifier.weight(1f), isLimit = true)
+                    MacroBar("Błonnik", eaten.fiber, g.fiber, Fc.Fiber, Modifier.weight(1f), compact = true)
+                    MacroBar("Cukry", eaten.sugars, g.sugarsMax, Fc.Fat, Modifier.weight(1f), isLimit = true, compact = true)
+                    MacroBar("Sól", eaten.salt, g.saltMax, Fc.Given, Modifier.weight(1f), isLimit = true, compact = true)
                 }
             }
             Spacer(Modifier.height(12.dp))

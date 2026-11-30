@@ -62,13 +62,13 @@ object Recommender {
         }
 
         val norm = t.sumOf { it * it }
-        val results = mutableListOf<Pair<List<Pair<Candidate, Double>>, Double>>()
+        val results = mutableListOf<Triple<List<Pair<Candidate, Double>>, Double, Double>>()
         fun consider(combo: List<Candidate>) {
             val (x, err) = solve(combo)
             if (x.any { it < 10 }) return
             // Lekka premia dla już otwartych paczek – warto je dojeść.
             val bonus = combo.count { it.isOpen } * 0.02 * norm
-            results += combo.zip(x.toList()) to (err - bonus)
+            results += Triple(combo.zip(x.toList()), err - bonus, err)
         }
 
         usable.forEach { consider(listOf(it)) }
@@ -81,10 +81,10 @@ object Recommender {
         return results.sortedBy { it.second }
             .distinctBy { r -> r.first.map { it.first.product.id }.sorted() }
             .take(limit)
-            .map { (items, score) ->
+            .map { (items, _, rawErr) ->
                 val list = items.map { it.first.product to it.second }
                 val total = list.fold(Nutrients.ZERO) { acc, (p, g) -> acc + p.forGrams(g) }
-                val pct = (100 * (1 - sqrt(max(0.0, score) / norm))).coerceIn(0.0, 100.0)
+                val pct = (100 * (1 - sqrt(max(0.0, rawErr) / norm))).coerceIn(0.0, 100.0)
                 Suggestion(list, total, pct.roundToInt())
             }
     }

@@ -100,7 +100,7 @@ fun FitApp(vm: AppViewModel, startRoute: String? = null) {
                                 }
                             },
                             icon = { Icon(tab.icon, tab.label) },
-                            label = { Text(tab.label) },
+                            label = { Text(tab.label, maxLines = 1, softWrap = false, style = androidx.compose.material3.MaterialTheme.typography.labelSmall) },
                             colors = NavigationBarItemDefaults.colors(
                                 selectedIconColor = Fc.Bg,
                                 indicatorColor = Fc.Accent,

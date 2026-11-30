@@ -104,10 +104,13 @@ fun CalorieRing(eaten: Double, goal: Double, modifier: Modifier = Modifier, size
 
 /** Pasek makroskładnika z informacją, ile zostało. */
 @Composable
-fun MacroBar(label: String, eaten: Double, goal: Double, color: Color, modifier: Modifier = Modifier, isLimit: Boolean = false, unit: String = "g") {
+fun MacroBar(label: String, eaten: Double, goal: Double, color: Color, modifier: Modifier = Modifier, isLimit: Boolean = false, unit: String = "g", compact: Boolean = false) {
     val frac = if (goal > 0) (eaten / goal).toFloat() else 0f
     Column(modifier) {
-        Row(verticalAlignment = Alignment.Bottom) {
+        if (compact) {
+            Text(label, style = MaterialTheme.typography.bodyMedium, maxLines = 1)
+            Text("${eaten.fmt(if (goal < 10) 1 else 0)} / ${goal.fmt(if (goal < 10) 1 else 0)} $unit", style = MaterialTheme.typography.bodySmall, color = Fc.TextDim, maxLines = 1)
+        } else Row(verticalAlignment = Alignment.Bottom) {
             Text(label, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
             Text("${eaten.fmt()} / ${goal.fmt()} $unit", style = MaterialTheme.typography.bodySmall, color = Fc.TextDim)
         }
@@ -121,11 +124,12 @@ fun MacroBar(label: String, eaten: Double, goal: Double, color: Color, modifier:
         val left = goal - eaten
         Text(
             when {
-                isLimit && left < 0 -> "limit przekroczony o ${(-left).fmt(1)} $unit"
-                isLimit -> "do limitu: ${left.fmt(1)} $unit"
-                left > 0 -> "dobij jeszcze ${left.fmt()} $unit"
+                isLimit && left < 0 -> (if (compact) "ponad o " else "limit przekroczony o ") + "${(-left).fmt(1)} $unit"
+                isLimit -> (if (compact) "zostało " else "do limitu: ") + "${left.fmt(1)} $unit"
+                left > 0 -> (if (compact) "brakuje " else "dobij jeszcze ") + "${left.fmt()} $unit"
                 else -> "cel osiągnięty ✓"
             },
+            maxLines = 1,
             style = MaterialTheme.typography.labelSmall,
             color = if (isLimit && left < 0) Fc.Danger else if (!isLimit && left <= 0) color else Fc.TextDim,
             modifier = Modifier.padding(top = 3.dp),
