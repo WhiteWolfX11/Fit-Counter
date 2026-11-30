@@ -1,0 +1,70 @@
+name: Android APK
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: apk-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Testy jednostkowe + budowa APK
+        run: ./gradlew --no-daemon testDebugUnitTest assembleRelease
+      - name: Przygotuj APK
+        run: cp app/build/outputs/apk/release/app-release.apk FitCounter.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: FitCounter-apk
+          path: FitCounter.apk
+      - name: Publikuj w Releases (do pobrania na telefon)
+        if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          if [ "${GITHUB_REF_NAME}" = "main" ]; then TAG=latest; PRE=""; TITLE="Fit Counter – najnowsza wersja";
+          else TAG=preview; PRE="--prerelease"; TITLE="Fit Counter – wersja testowa (${GITHUB_REF_NAME})"; fi
+          gh release delete "$TAG" -y --cleanup-tag || true
+          gh release create "$TAG" FitCounter.apk --target "$GITHUB_SHA" $PRE --title "$TITLE" \
+            --notes "Build #${GITHUB_RUN_NUMBER} z gałęzi ${GITHUB_REF_NAME} (${GITHUB_SHA::7}). Otwórz tę stronę na telefonie, pobierz FitCounter.apk i zainstaluj."
+
+  smoke-test:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: FitCounter-apk
+      - name: Włącz KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Uruchom aplikację na emulatorze i zrób zrzuty ekranu
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          target: google_apis
+          arch: x86_64
+          disable-animations: true
+          script: bash .github/scripts/smoke.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: screenshots
+          path: screens/
