@@ -69,6 +69,8 @@ import com.fitcounter.ui.AppViewModel
 import com.fitcounter.ui.Routes
 import com.fitcounter.ui.components.AmountDialog
 import com.fitcounter.ui.components.FcCard
+import com.fitcounter.ui.components.RatingCard
+import com.fitcounter.logic.ProductScore
 import com.fitcounter.ui.components.NumberField
 import com.fitcounter.ui.components.PackageBar
 import com.fitcounter.ui.components.SectionTitle
@@ -186,6 +188,14 @@ fun ProductDetailScreen(vm: AppViewModel, nav: NavController, productId: Long) {
                 val one = product.forGrams(product.pieceWeight)
                 Text("1 sztuka: ${one.kcal.fmt()} kcal · B ${one.protein.fmt(1)} g", color = Fc.TextDim, style = MaterialTheme.typography.bodySmall)
             }
+        }
+
+        if (!product.isReadyMeal) {
+            SectionTitle("Ocena produktu")
+            RatingCard(remember(product) { ProductScore.rate(product, product.ingredients) })
+            product.ingredients?.let {
+                Text("Skład: $it", color = Fc.TextDim, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 6.dp))
+            } ?: TextButton(onClick = { nav.navigate(Routes.editProduct(product.id)) }) { Text("Dodaj zdjęcie składu, by ocena była dokładniejsza") }
         }
 
         val closed = data.packages.filter { it.productId == productId && !it.isOpen }

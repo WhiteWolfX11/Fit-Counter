@@ -1,6 +1,8 @@
 package com.fitcounter.ui.screens
 
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -23,6 +25,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -31,6 +34,8 @@ import com.fitcounter.ui.AppViewModel
 import com.fitcounter.ui.Routes
 import com.fitcounter.ui.components.Pill
 import com.fitcounter.ui.components.ProductRow
+import com.fitcounter.ui.components.GradeBadge
+import com.fitcounter.logic.ProductScore
 import com.fitcounter.ui.components.filterBy
 import com.fitcounter.ui.theme.Fc
 import com.fitcounter.ui.components.SectionTitle
@@ -65,8 +70,12 @@ fun ProductsScreen(vm: AppViewModel, nav: NavController) {
             if (tab == 1) {
                 items(list, key = { it.id }) { p ->
                     val n = data.instancesOf(p.id).size
+                    val grade = remember(p) { ProductScore.nutriGrade(ProductScore.nutriScorePoints(p)) }
                     ProductRow(p, onClick = { nav.navigate(Routes.product(p.id)) }) {
-                        if (n > 0) Pill("w domu: $n", Fc.Accent)
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            if (n > 0) { Pill("w domu: $n", Fc.Accent); Spacer(Modifier.width(6.dp)) }
+                            GradeBadge(grade)
+                        }
                     }
                 }
             } else {

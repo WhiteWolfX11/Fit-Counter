@@ -41,6 +41,8 @@ data class Product(
     @ColumnInfo(defaultValue = "0") val kind: Int = ProductKind.PACKAGE,
     /** Liczba sztuk/porcji w paczce (dla PIECES). */
     @ColumnInfo(defaultValue = "0") val pieces: Int = 0,
+    /** Skład produktu (tekst z OCR, edytowalny) – podstawa oceny. */
+    val ingredients: String? = null,
 ) {
     val pieceWeight get() = if (pieces > 0) packageWeight / pieces else 0.0
     val isReadyMeal get() = kind == ProductKind.READY_MEAL
