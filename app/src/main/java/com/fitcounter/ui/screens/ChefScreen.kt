@@ -49,6 +49,7 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavController
+import com.fitcounter.ai.GeminiClient
 import com.fitcounter.ai.LocalLlm
 import com.fitcounter.logic.ChefMode
 import com.fitcounter.logic.ChefPrompt
@@ -62,7 +63,7 @@ import com.fitcounter.ui.theme.Fc
 import kotlinx.coroutines.launch
 import java.time.LocalDate
 
-/** Asystent kuchenny: co ugotować z tego, co mam / co dokupić. Działa w pełni lokalnie (Gemma 3 1B). */
+/** Asystent kuchenny: co ugotować z tego, co mam / co dokupić. Domyślnie Gemini (online), opcjonalnie Gemma 3 1B offline. */
 @Composable
 fun ChefScreen(vm: AppViewModel, nav: NavController) {
     val data by vm.data.collectAsStateWithLifecycle()
@@ -78,6 +79,8 @@ fun ChefScreen(vm: AppViewModel, nav: NavController) {
     var busy by remember { mutableStateOf(false) }
     var allowMobile by remember { mutableStateOf(false) }
     var showAdvanced by remember { mutableStateOf(false) }
+    var offline by rememberSaveable { mutableStateOf(prefs.getBoolean("chef_offline", false)) }
+    val online = GeminiClient.isConfigured && !offline
 
     LaunchedEffect(Unit) { LocalLlm.refresh(context) }
     DisposableEffect(Unit) { onDispose { LocalLlm.release() } }
@@ -89,7 +92,7 @@ fun ChefScreen(vm: AppViewModel, nav: NavController) {
         val p = data.productsById[pkg.productId] ?: return@mapNotNull null
         if (p.isReadyMeal) return@mapNotNull null
         val grams = if (pkg.isOpened) data.usage(pkg).remaining else pkg.weight
-        if (grams < 5) null else PantryItem(p.name, grams, pkg.expiresAt?.let { daysLeft(it) }, pkg.isOpened)
+        if (grams < 5) null else PantryItem(p.name, grams, pkg.expiresAt?.let { daysLeft(it) }, pkg.isOpened, p.kcal)
     }
     val goal = data.goals.asNutrients()
     val eaten = data.totalsFor(LocalDate.now())
@@ -99,9 +102,13 @@ fun ChefScreen(vm: AppViewModel, nav: NavController) {
             IconButton(onClick = { nav.popBackStack() }) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, "Wstecz") }
             Text("Asystent kuchenny", style = MaterialTheme.typography.headlineMedium)
         }
-        Text("Lokalny model Gemma 3 1B – działa bez internetu, dane nie opuszczają telefonu.", color = Fc.TextDim, style = MaterialTheme.typography.bodySmall)
+        Text(
+            if (online) "Gemini od Google – potrzebny internet. Wysyłana jest tylko lista produktów i kalorie."
+            else "Lokalny model Gemma 3 1B – działa bez internetu, dane nie opuszczają telefonu.",
+            color = Fc.TextDim, style = MaterialTheme.typography.bodySmall,
+        )
 
-        when (val s = state) {
+        when (val s = if (online) LocalLlm.State.Ready else state) {
             is LocalLlm.State.Ready -> {
                 SectionTitle("Czego potrzebujesz?")
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -123,8 +130,11 @@ fun ChefScreen(vm: AppViewModel, nav: NavController) {
                         busy = true; answer = null
                         scope.launch {
                             answer = runCatching {
-                                LocalLlm.generate(context, ChefPrompt.build(mode, pantry, goal.kcal - eaten.kcal, goal.protein - eaten.protein, extra))
-                            }.getOrElse { "Błąd modelu: ${it.message}" }
+                                val kcalLeft = goal.kcal - eaten.kcal
+                                val proteinLeft = goal.protein - eaten.protein
+                                if (online) GeminiClient.generate(context, ChefPrompt.plain(mode, pantry, kcalLeft, proteinLeft, extra))
+                                else LocalLlm.generate(context, ChefPrompt.build(mode, pantry, kcalLeft, proteinLeft, extra))
+                            }.getOrElse { "Błąd: ${it.message}" }
                             busy = false
                         }
                     },
@@ -137,16 +147,16 @@ fun ChefScreen(vm: AppViewModel, nav: NavController) {
                 if (busy) Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 12.dp)) {
                     CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp, color = Fc.Accent)
                     Spacer(Modifier.width(10.dp))
-                    Text("Model myśli… (pierwsze pytanie trwa dłużej)", color = Fc.TextDim)
+                    Text(if (online) "Model myśli…" else "Model myśli… (pierwsze pytanie trwa dłużej)", color = Fc.TextDim)
                 }
                 answer?.let {
                     Spacer(Modifier.height(12.dp))
                     FcCard(Modifier.fillMaxWidth()) { SelectionContainer { Text(it.replace("**", "")) } }
-                    Text("Model jest mały – traktuj kalorie jako przybliżenie, a przepis jako inspirację.", color = Fc.TextDim,
+                    Text(if (online) "Kalorie są szacunkowe – dokładne policzy aplikacja, gdy zapiszesz posiłek." else "Model jest mały – traktuj kalorie jako przybliżenie, a przepis jako inspirację.", color = Fc.TextDim,
                         style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 6.dp))
                 }
                 Spacer(Modifier.height(24.dp))
-                TextButton(onClick = { scope.launch { LocalLlm.delete(context) } }) { Text("Usuń model z telefonu (zwolni ~555 MB)", color = Fc.TextDim) }
+                if (!online && state is LocalLlm.State.Ready) TextButton(onClick = { scope.launch { LocalLlm.delete(context) } }) { Text("Usuń model z telefonu (zwolni ~555 MB)", color = Fc.TextDim) }
             }
 
             is LocalLlm.State.Downloading -> {
@@ -203,6 +213,11 @@ fun ChefScreen(vm: AppViewModel, nav: NavController) {
                     Text("Masz już plik gemma3-1b-it-int4.task (np. pobrany w przeglądarce)?", style = MaterialTheme.typography.bodyMedium)
                     TextButton(onClick = { importer.launch(arrayOf("*/*")) }) { Text("Importuj plik modelu") }
                 }
+            }
+        }
+        if (GeminiClient.isConfigured) {
+            TextButton(onClick = { offline = !offline; prefs.edit().putBoolean("chef_offline", offline).apply(); answer = null }) {
+                Text(if (offline) "Wróć do Gemini (online)" else "Tryb offline: Gemma 1B (słabszy)", color = Fc.TextDim)
             }
         }
         Spacer(Modifier.height(32.dp))

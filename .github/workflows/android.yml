@@ -37,6 +37,7 @@ jobs:
       - name: Testy jednostkowe + budowa APK
         env:
           SIGNING_PASSWORD: ${{ secrets.SIGNING_PASSWORD }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
         run: ./gradlew --no-daemon testDebugUnitTest assembleRelease
       - name: Przygotuj APK
         run: cp app/build/outputs/apk/release/app-release.apk FitCounter.apk
