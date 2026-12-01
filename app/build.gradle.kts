@@ -29,7 +29,6 @@ android {
             keyPassword = System.getenv("SIGNING_PASSWORD")
         }
     }
-    }
 
     buildTypes {
         debug {
