@@ -67,7 +67,7 @@ fun RatingCard(r: ProductRating, modifier: Modifier = Modifier, compact: Boolean
                 Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 2.dp)) {
                     Text("Nutri-Score ", color = Fc.TextDim, style = MaterialTheme.typography.bodySmall)
                     GradeBadge(r.nutriGrade)
-                    r.ingredientCount?.let { Text("  ·  $it składników", color = Fc.TextDim, style = MaterialTheme.typography.bodySmall) }
+                    r.ingredientCount?.let { Text("  ·  $it " + plSkladnik(it), color = Fc.TextDim, style = MaterialTheme.typography.bodySmall) }
                 }
             }
         }
@@ -87,4 +87,10 @@ fun RatingCard(r: ProductRating, modifier: Modifier = Modifier, compact: Boolean
                 style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 6.dp))
         }
     }
+}
+
+private fun plSkladnik(n: Int): String = when {
+    n == 1 -> "składnik"
+    n % 10 in 2..4 && n % 100 !in 12..14 -> "składniki"
+    else -> "składników"
 }
