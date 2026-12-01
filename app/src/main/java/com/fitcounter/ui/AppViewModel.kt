@@ -29,6 +29,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import java.io.File
@@ -297,6 +298,35 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun dismissUpdate() { _update.value = null }
+
+    // ---------------------------------------------------------------- Automatyczne dostrajanie celu
+
+    /**
+     * Raz na tydzień (albo na żądanie) porównuje zmianę wagi z tym, co jesz, i koryguje cel kalorii
+     * pod zaplanowane tempo. Działa tylko z włączonym przełącznikiem (lub force).
+     */
+    fun maybeAutoTune(force: Boolean = false) = viewModelScope.launch {
+        val d = data.first { it.loaded }
+        val g = d.goals
+        if (!force && !g.autoTune) return@launch
+        val now = System.currentTimeMillis()
+        if (!force && g.lastTunedAt != null && now - g.lastTunedAt < 7 * 86_400_000L) return@launch
+        val daily = com.fitcounter.logic.Stats.dailyTotals(d.entries, d.productsById)
+        val r = com.fitcounter.logic.Energy.autoTune(g, d.weights, daily)
+        if (r == null) {
+            if (force) toast("Za mało danych: potrzeba min. 2 pomiarów wagi z ostatnich 4 tygodni (6+ dni odstępu) i jedzenia wpisanego w większość dni")
+            return@launch
+        }
+        val w = d.latestWeight?.kg ?: 75.0
+        if (r.newKcal != g.kcal) {
+            val (p, f, c) = com.fitcounter.logic.Energy.macrosFor(r.newKcal, w, g.weeklyChangeKg < 0)
+            dao.saveGoals(g.copy(kcal = r.newKcal, protein = Math.round(p).toDouble(), fat = Math.round(f).toDouble(), carbs = Math.round(c).toDouble(), lastTunedAt = now))
+            toast("Dostrojono cel: ${g.kcal.fmt()} → ${r.newKcal.fmt()} kcal (realne zapotrzebowanie ≈ ${r.observedTdee.fmt()} kcal)")
+        } else {
+            dao.saveGoals(g.copy(lastTunedAt = now))
+            if (force) toast("Cel pasuje do tempa – bez zmian (realne zapotrzebowanie ≈ ${r.observedTdee.fmt()} kcal)")
+        }
+    }
 
     // ---------------------------------------------------------------- Waga
 
