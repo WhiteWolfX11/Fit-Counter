@@ -75,6 +75,7 @@ dependencies {
     implementation("com.google.mlkit:text-recognition:16.0.1")                         // OCR etykiety (model w APK)
     implementation("com.google.android.gms:play-services-code-scanner:16.1.0")          // skaner kodów kreskowych
     implementation("com.google.android.gms:play-services-mlkit-subject-segmentation:16.0.0-beta1") // usuwanie tła
+    implementation("com.google.mediapipe:tasks-genai:0.10.24")                           // lokalny LLM (Gemma 3 1B)
 
     testImplementation("junit:junit:4.13.2")
 }

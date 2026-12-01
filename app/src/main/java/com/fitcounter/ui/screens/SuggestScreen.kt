@@ -40,6 +40,7 @@ import com.fitcounter.logic.Suggestion
 import com.fitcounter.logic.asNutrients
 import com.fitcounter.logic.fmt
 import com.fitcounter.ui.AppViewModel
+import com.fitcounter.ui.Routes
 import com.fitcounter.ui.components.AmountDialog
 import com.fitcounter.ui.components.FcCard
 import com.fitcounter.ui.components.MacroPills
@@ -76,6 +77,10 @@ fun SuggestScreen(vm: AppViewModel, nav: NavController) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 IconButton(onClick = { nav.popBackStack() }) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, "Wstecz") }
                 Text("Co zjeść?", style = MaterialTheme.typography.headlineMedium)
+            }
+            FcCard(Modifier.fillMaxWidth().padding(bottom = 12.dp), onClick = { nav.navigate(Routes.CHEF) }) {
+                Text("✨ Asystent kuchenny (AI)", style = MaterialTheme.typography.titleMedium)
+                Text("Co ugotować z tego, co masz w domu, albo co dokupić – lokalny model Gemma.", color = Fc.TextDim, style = MaterialTheme.typography.bodySmall)
             }
             Text("Do celu brakuje:", color = Fc.TextDim)
             Spacer(Modifier.height(6.dp))

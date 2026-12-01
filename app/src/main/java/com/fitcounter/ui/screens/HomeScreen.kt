@@ -41,6 +41,8 @@ import androidx.navigation.NavController
 import com.fitcounter.data.FoodPackage
 import com.fitcounter.logic.Stats
 import com.fitcounter.logic.fmt
+import com.fitcounter.logic.toAmount
+import androidx.compose.material.icons.outlined.MonitorWeight
 import com.fitcounter.logic.forGrams
 import com.fitcounter.ui.AppViewModel
 import com.fitcounter.ui.Routes
@@ -164,6 +166,11 @@ fun HomeScreen(vm: AppViewModel, nav: NavController) {
         }
 
         item {
+            SectionTitle("Waga")
+            WeightCard(vm, data)
+        }
+
+        item {
             SectionTitle("Ostatnie 7 dni") { TextButton(onClick = { nav.navigate(Routes.STATS) }) { Text("Więcej") } }
             FcCard(Modifier.fillMaxWidth()) {
                 BarChart(
@@ -236,5 +243,45 @@ fun EntryRow(e: com.fitcounter.data.Entry, product: com.fitcounter.data.Product?
             color = if (counts) Fc.Accent else Fc.TextDim, fontWeight = FontWeight.SemiBold,
         )
         trailing?.invoke()
+    }
+}
+
+@Composable
+fun WeightCard(vm: AppViewModel, data: com.fitcounter.ui.AppData) {
+    var dialog by remember { mutableStateOf(false) }
+    val last = data.latestWeight
+    val trend = remember(data.weights) { com.fitcounter.logic.Energy.trend(data.weights) }
+    FcCard(Modifier.fillMaxWidth(), onClick = { dialog = true }) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text(if (last != null) "${last.kg.fmt(1)} kg" else "Brak pomiaru", style = MaterialTheme.typography.titleLarge)
+                Text(
+                    when {
+                        last == null -> "Zważ się, żeby śledzić postępy i dostrajać cele"
+                        trend != null -> "trend: " + (if (trend.kgPerWeek > 0) "+" else "") + "${trend.kgPerWeek.fmt(2)} kg/tydz. · " +
+                            "ostatnio ${java.time.Instant.ofEpochMilli(last.timestamp).atZone(java.time.ZoneId.systemDefault()).toLocalDate().format(DateTimeFormatter.ofPattern("d.MM"))}"
+                        else -> "ostatnio ${java.time.Instant.ofEpochMilli(last.timestamp).atZone(java.time.ZoneId.systemDefault()).toLocalDate().format(DateTimeFormatter.ofPattern("d.MM"))}"
+                    },
+                    color = Fc.TextDim, style = MaterialTheme.typography.bodySmall,
+                )
+                data.goals.targetWeightKg?.let { t -> if (last != null) Text("do celu ${t.fmt(1)} kg: ${(last.kg - t).let { if (it > 0) "−" + it.fmt(1) else "+" + (-it).fmt(1) }} kg", color = Fc.Accent, style = MaterialTheme.typography.bodySmall) }
+            }
+            FilledTonalButton(onClick = { dialog = true }) { Icon(Icons.Outlined.MonitorWeight, null); Spacer(Modifier.width(6.dp)); Text("Zważ się") }
+        }
+    }
+    if (dialog) {
+        var kg by remember { mutableStateOf(last?.kg?.fmt(1) ?: "") }
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { dialog = false },
+            title = { Text("Dzisiejsza waga") },
+            text = {
+                Column {
+                    com.fitcounter.ui.components.NumberField(kg, { kg = it }, "Waga", suffix = "kg")
+                    Text("Najlepiej rano, na czczo – wtedy trend jest najdokładniejszy.", color = Fc.TextDim, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 6.dp))
+                }
+            },
+            confirmButton = { TextButton(onClick = { kg.toAmount()?.let { vm.addWeight(it) }; dialog = false }) { Text("Zapisz") } },
+            dismissButton = { TextButton(onClick = { dialog = false }) { Text("Anuluj") } },
+        )
     }
 }

@@ -29,6 +29,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import java.io.File
@@ -298,6 +299,35 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     fun dismissUpdate() { _update.value = null }
 
+    // ---------------------------------------------------------------- Automatyczne dostrajanie celu
+
+    /**
+     * Raz na tydzień (albo na żądanie) porównuje zmianę wagi z tym, co jesz, i koryguje cel kalorii
+     * pod zaplanowane tempo. Działa tylko z włączonym przełącznikiem (lub force).
+     */
+    fun maybeAutoTune(force: Boolean = false) = viewModelScope.launch {
+        val d = data.first { it.loaded }
+        val g = d.goals
+        if (!force && !g.autoTune) return@launch
+        val now = System.currentTimeMillis()
+        if (!force && g.lastTunedAt != null && now - g.lastTunedAt < 7 * 86_400_000L) return@launch
+        val daily = com.fitcounter.logic.Stats.dailyTotals(d.entries, d.productsById)
+        val r = com.fitcounter.logic.Energy.autoTune(g, d.weights, daily)
+        if (r == null) {
+            if (force) toast("Za mało danych: potrzeba min. 2 pomiarów wagi z ostatnich 4 tygodni (6+ dni odstępu) i jedzenia wpisanego w większość dni")
+            return@launch
+        }
+        val w = d.latestWeight?.kg ?: 75.0
+        if (r.newKcal != g.kcal) {
+            val (p, f, c) = com.fitcounter.logic.Energy.macrosFor(r.newKcal, w, g.weeklyChangeKg < 0)
+            dao.saveGoals(g.copy(kcal = r.newKcal, protein = Math.round(p).toDouble(), fat = Math.round(f).toDouble(), carbs = Math.round(c).toDouble(), lastTunedAt = now))
+            toast("Dostrojono cel: ${g.kcal.fmt()} → ${r.newKcal.fmt()} kcal (realne zapotrzebowanie ≈ ${r.observedTdee.fmt()} kcal)")
+        } else {
+            dao.saveGoals(g.copy(lastTunedAt = now))
+            if (force) toast("Cel pasuje do tempa – bez zmian (realne zapotrzebowanie ≈ ${r.observedTdee.fmt()} kcal)")
+        }
+    }
+
     // ---------------------------------------------------------------- Waga
 
     fun addWeight(kg: Double) = viewModelScope.launch { dao.insertWeight(WeightEntry(kg = kg)); toast("Zapisano wagę ${kg.fmt(1)} kg") }
@@ -369,12 +399,12 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         val day = 24 * 3600 * 1000L
         val now = System.currentTimeMillis()
         val ids = listOf(
-            Product(name = "Płatki owsiane", brand = "Demo", kcal = 372.0, protein = 13.5, fat = 7.0, saturatedFat = 1.2, carbs = 58.7, sugars = 1.1, fiber = 10.0, salt = 0.01, packageWeight = 500.0),
+            Product(name = "Płatki owsiane", brand = "Demo", kcal = 372.0, protein = 13.5, fat = 7.0, saturatedFat = 1.2, carbs = 58.7, sugars = 1.1, fiber = 10.0, salt = 0.01, packageWeight = 500.0, ingredients = "płatki owsiane 100%"),
             Product(name = "Skyr naturalny", brand = "Demo", kcal = 64.0, protein = 11.0, fat = 0.2, saturatedFat = 0.1, carbs = 4.0, sugars = 4.0, fiber = 0.0, salt = 0.1, packageWeight = 450.0),
             Product(name = "Masło orzechowe", brand = "Demo", kcal = 612.0, protein = 25.0, fat = 50.0, saturatedFat = 8.0, carbs = 12.0, sugars = 5.0, fiber = 6.0, salt = 0.6, packageWeight = 350.0),
             Product(name = "Pierś z kurczaka", brand = "Demo", kcal = 98.0, protein = 21.5, fat = 1.3, saturatedFat = 0.4, carbs = 0.0, sugars = 0.0, fiber = 0.0, salt = 0.15, packageWeight = 600.0),
             Product(name = "Ryż basmati", brand = "Demo", kcal = 351.0, protein = 8.0, fat = 0.9, saturatedFat = 0.2, carbs = 77.0, sugars = 0.2, fiber = 1.4, salt = 0.0, packageWeight = 1000.0),
-            Product(name = "Czekolada gorzka 70%", brand = "Demo", kcal = 566.0, protein = 8.4, fat = 41.0, saturatedFat = 25.0, carbs = 33.0, sugars = 28.0, fiber = 11.0, salt = 0.02, packageWeight = 100.0),
+            Product(name = "Czekolada gorzka 70%", brand = "Demo", kcal = 566.0, protein = 8.4, fat = 41.0, saturatedFat = 25.0, carbs = 33.0, sugars = 28.0, fiber = 11.0, salt = 0.02, packageWeight = 100.0, ingredients = "miazga kakaowa, cukier, tłuszcz kakaowy, emulgator: lecytyna sojowa, aromat"),
         ).map { dao.insertProduct(it) }
         val pk1 = dao.insertPackage(FoodPackage(productId = ids[0], weight = 500.0, openedAt = now - 6 * day))
         val pk2 = dao.insertPackage(FoodPackage(productId = ids[1], weight = 450.0, openedAt = now - day))
