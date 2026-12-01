@@ -28,7 +28,10 @@ import java.net.URL
  */
 object LocalLlm {
     const val FILE_NAME = "gemma3-1b-it-int4.task"
-    const val DEFAULT_URL = "https://huggingface.co/litert-community/Gemma3-1B-IT/resolve/main/$FILE_NAME"
+    /** Kopia modelu w wydaniu "model-gemma" naszego publicznego repo – bez konta i tokenu. */
+    const val GITHUB_URL = "https://github.com/WhiteWolfX11/Fit-Counter/releases/download/model-gemma/$FILE_NAME"
+    const val HF_URL = "https://huggingface.co/litert-community/Gemma3-1B-IT/resolve/main/$FILE_NAME"
+    const val TERMS_URL = "https://ai.google.dev/gemma/terms"
     const val MODEL_PAGE = "https://huggingface.co/litert-community/Gemma3-1B-IT"
     const val TOKEN_PAGE = "https://huggingface.co/settings/tokens"
     private const val MIN_VALID_BYTES = 100L * 1024 * 1024
@@ -63,7 +66,8 @@ object LocalLlm {
     }
 
     /** Pobieranie z wznawianiem (Range). Token HF jest potrzebny, bo Gemma wymaga akceptacji licencji. */
-    fun download(ctx: Context, token: String, url: String = DEFAULT_URL) {
+    fun download(ctx: Context, token: String = "") {
+        val url = if (token.isBlank()) GITHUB_URL else HF_URL
         if (job?.isActive == true) return
         val app = ctx.applicationContext
         _state.value = State.Downloading(partFile(app).length(), 0)
@@ -89,6 +93,7 @@ object LocalLlm {
                         continue
                     }
                     when (code) {
+                        404 -> error("Model nie jest jeszcze opublikowany na serwerze aplikacji. Spróbuj później albo użyj opcji zaawansowanych.")
                         401, 403 -> error("Brak dostępu ($code). Zaakceptuj licencję Gemma na Hugging Face i wklej token „Read”.")
                         416 -> { conn.disconnect(); part.renameTo(modelFile(app)); refresh(app); return@launch }
                         200, 206 -> {}
