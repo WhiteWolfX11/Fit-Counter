@@ -94,6 +94,31 @@ fun StatsScreen(vm: AppViewModel, nav: NavController) {
             }
         }
 
+        SectionTitle("Waga – 90 dni")
+        FcCard(Modifier.fillMaxWidth()) {
+            val since = System.currentTimeMillis() - 90L * 86_400_000
+            val ws = data.weights.filter { it.timestamp >= since }
+            if (ws.size < 2) Text("Za mało pomiarów – zważ się na ekranie głównym.", color = Fc.TextDim)
+            else {
+                val minW = ws.minOf { it.kg }; val maxW = ws.maxOf { it.kg }
+                LineChart(ws.map { it.kg - minW + 0.5 }, 0.0, color = Fc.Protein)
+                Row(Modifier.padding(top = 6.dp)) {
+                    Text("min ${minW.fmt(1)} kg", Modifier.weight(1f), color = Fc.TextDim, style = MaterialTheme.typography.bodySmall)
+                    Text("max ${maxW.fmt(1)} kg", color = Fc.TextDim, style = MaterialTheme.typography.bodySmall)
+                }
+                com.fitcounter.logic.Energy.trend(data.weights)?.let { t ->
+                    Text(
+                        "Trend 4 tyg.: ${if (t.kgPerWeek > 0) "+" else ""}${t.kgPerWeek.fmt(2)} kg/tydz. · plan: ${paceText(g.weeklyChangeKg)}",
+                        style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 4.dp),
+                    )
+                    val daily = Stats.dailyTotals(data.entries, data.productsById)
+                    com.fitcounter.logic.Energy.autoTune(g, data.weights, daily)?.let { r ->
+                        Text("Realne zapotrzebowanie z danych: ≈ ${r.observedTdee.fmt()} kcal (śr. jedzenie ${r.avgIntake.fmt()} kcal)", color = Fc.Accent, style = MaterialTheme.typography.bodySmall)
+                    }
+                }
+            }
+        }
+
         SectionTitle("Kalorie – 30 dni")
         FcCard(Modifier.fillMaxWidth()) { LineChart(s.month.map { it.n.kcal }, g.kcal) }
 

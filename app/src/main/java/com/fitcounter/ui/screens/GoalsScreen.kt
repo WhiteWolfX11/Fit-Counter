@@ -33,6 +33,10 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.fitcounter.data.Goals
 import com.fitcounter.logic.fmt
+import com.fitcounter.logic.Energy
+import com.fitcounter.logic.Stats
+import kotlin.math.roundToInt
+import androidx.compose.ui.Alignment
 import com.fitcounter.logic.toAmount
 import com.fitcounter.ui.AppViewModel
 import com.fitcounter.ui.components.FcCard
@@ -62,15 +66,16 @@ fun GoalsScreen(vm: AppViewModel) {
         }
     }
 
-    // Kalkulator zapotrzebowania (Mifflin-St Jeor)
-    var male by rememberSaveable { mutableStateOf(true) }
-    var age by rememberSaveable { mutableStateOf("30") }
-    var weight by rememberSaveable { mutableStateOf("80") }
-    var height by rememberSaveable { mutableStateOf("180") }
-    var activity by rememberSaveable { mutableIntStateOf(1) }
-    var target by rememberSaveable { mutableIntStateOf(1) }
+    // Profil i tempo (zapisywane w celach)
+    val g0 = data.goals
+    var male by rememberSaveable(g0.male) { mutableStateOf(g0.male) }
+    var age by rememberSaveable(g0.age) { mutableStateOf(g0.age.toString()) }
+    var height by rememberSaveable(g0.heightCm) { mutableStateOf(g0.heightCm.fmt()) }
+    var weight by rememberSaveable(data.latestWeight?.kg) { mutableStateOf((data.latestWeight?.kg ?: 80.0).fmt(1)) }
     val activities = listOf("Niska" to 1.35, "Średnia" to 1.55, "Wysoka" to 1.75, "B. wysoka" to 1.95)
-    val targets = listOf("Redukcja" to -0.17, "Utrzymanie" to 0.0, "Masa" to 0.1)
+    var activity by rememberSaveable(g0.activity) { mutableIntStateOf(activities.indices.minBy { kotlin.math.abs(activities[it].second - g0.activity) }) }
+    var pace by rememberSaveable(g0.weeklyChangeKg) { mutableStateOf(g0.weeklyChangeKg.toFloat()) }
+    var targetW by rememberSaveable(g0.targetWeightKg) { mutableStateOf(g0.targetWeightKg?.fmt(1) ?: "") }
 
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp)) {
         Text("Cele", style = MaterialTheme.typography.headlineLarge)
@@ -106,7 +111,7 @@ fun GoalsScreen(vm: AppViewModel) {
             ) { Text("Zapisz cele", fontWeight = FontWeight.SemiBold) }
         }
 
-        SectionTitle("Kalkulator")
+        SectionTitle("Tempo i kalkulator")
         FcCard(Modifier.fillMaxWidth()) {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 FilterChip(male, { male = true }, { Text("Mężczyzna") })
@@ -121,23 +126,74 @@ fun GoalsScreen(vm: AppViewModel) {
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 activities.forEachIndexed { i, (l, _) -> FilterChip(activity == i, { activity = i }, { Text(l) }) }
             }
-            Text("Cel", style = MaterialTheme.typography.labelSmall, color = Fc.TextDim, modifier = Modifier.padding(top = 6.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                targets.forEachIndexed { i, (l, _) -> FilterChip(target == i, { target = i }, { Text(l) }) }
+            val profile = data.goals.copy(
+                male = male, age = age.toAmount()?.toInt() ?: 30, heightCm = height.toAmount() ?: 180.0, activity = activities[activity].second,
+            )
+            val w = weight.toAmount() ?: 80.0
+            val formulaTdee = Energy.tdeeFormula(profile, w)
+            val daily = remember(data.entries, data.products) { Stats.dailyTotals(data.entries, data.productsById) }
+            val tune = remember(data.weights, daily, data.goals) { Energy.autoTune(data.goals, data.weights, daily) }
+            val tdee = tune?.observedTdee ?: formulaTdee
+            Spacer(Modifier.height(10.dp))
+            Text("Zapotrzebowanie ze wzoru: ${formulaTdee.fmt()} kcal", style = MaterialTheme.typography.bodyMedium)
+            tune?.let { Text("Z Twoich danych (waga + jedzenie): ≈ ${it.observedTdee.fmt()} kcal", color = Fc.Accent, style = MaterialTheme.typography.bodyMedium) }
+            val curKcal = kcal.toAmount() ?: data.goals.kcal
+            val curPace = Energy.paceForKcal(tdee, curKcal)
+            Text(
+                "Przy obecnym celu ${curKcal.fmt()} kcal: " + paceText(curPace),
+                color = if (curPace > 0.3) Fc.Fat else Fc.TextDim, style = MaterialTheme.typography.bodySmall,
+            )
+
+            Text("Planowane tempo: ${paceText(pace.toDouble())}", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 12.dp))
+            androidx.compose.material3.Slider(
+                value = pace, onValueChange = { pace = (it * 20).roundToInt() / 20f }, valueRange = -1f..0.5f,
+                colors = androidx.compose.material3.SliderDefaults.colors(thumbColor = Fc.Accent, activeTrackColor = Fc.Accent, inactiveTrackColor = Fc.Outline),
+            )
+            val needKcal = Energy.kcalForPace(tdee, pace.toDouble())
+            Text("Potrzebujesz ok. ${needKcal.fmt()} kcal dziennie", style = MaterialTheme.typography.bodyMedium)
+            if (pace < -0.0 && pace / w * 100 < -1.0) Text("⚠ Ponad 1% masy ciała tygodniowo – zbyt szybko, łatwo stracić mięśnie.", color = Fc.Fat, style = MaterialTheme.typography.bodySmall)
+            NumberField(targetW, { targetW = it }, "Waga docelowa (opcjonalnie)", Modifier.fillMaxWidth().padding(top = 8.dp), suffix = "kg")
+            val tw = targetW.toAmount()
+            if (tw != null && pace != 0f) {
+                val weeks = (tw - w) / pace
+                if (weeks > 0) Text(
+                    "Cel ${tw.fmt(1)} kg osiągniesz za ok. ${weeks.fmt()} tyg. (${java.time.LocalDate.now().plusDays((weeks * 7).toLong()).format(java.time.format.DateTimeFormatter.ofPattern("d MMMM yyyy", PL))})",
+                    color = Fc.Accent, style = MaterialTheme.typography.bodySmall,
+                ) else Text("Przy tym tempie oddalasz się od wagi docelowej.", color = Fc.Fat, style = MaterialTheme.typography.bodySmall)
             }
-            OutlinedButton(onClick = {
-                val w = weight.toAmount() ?: return@OutlinedButton
-                val h = height.toAmount() ?: return@OutlinedButton
-                val a = age.toAmount() ?: return@OutlinedButton
-                val bmr = 10 * w + 6.25 * h - 5 * a + if (male) 5 else -161
-                val tdee = bmr * activities[activity].second * (1 + targets[target].second)
-                val p = w * (if (target == 0) 2.0 else 1.8)
-                val f = tdee * 0.27 / 9
-                val c = ((tdee - p * 4 - f * 9) / 4).coerceAtLeast(0.0)
-                kcal = (Math.round(tdee / 10) * 10.0).fmt(); protein = p.fmt(); fat = f.fmt(); carbs = c.fmt()
-                fiber = (tdee / 1000 * 14).fmt(); sugars = (tdee * 0.1 / 4).fmt(); salt = "5"
-                vm.toast("Wyliczono – sprawdź i zapisz cele")
-            }, modifier = Modifier.fillMaxWidth().padding(top = 10.dp)) { Text("Wylicz zapotrzebowanie") }
+            Button(onClick = {
+                val (p, f, c) = Energy.macrosFor(needKcal, w, pace < 0)
+                val k = (needKcal / 10).roundToInt() * 10.0
+                kcal = k.fmt(); protein = p.fmt(); fat = f.fmt(); carbs = c.fmt()
+                fiber = (k / 1000 * 14).fmt(); sugars = (k * 0.1 / 4).fmt()
+                vm.saveGoals(
+                    profile.copy(
+                        kcal = k, protein = Math.round(p).toDouble(), fat = Math.round(f).toDouble(), carbs = Math.round(c).toDouble(),
+                        fiber = Math.round(k / 1000 * 14).toDouble(), sugarsMax = Math.round(k * 0.1 / 4).toDouble(),
+                        weeklyChangeKg = pace.toDouble(), targetWeightKg = tw,
+                    )
+                )
+                if (data.latestWeight == null || kotlin.math.abs((data.latestWeight?.kg ?: 0.0) - w) > 0.05) vm.addWeight(w)
+            }, modifier = Modifier.fillMaxWidth().padding(top = 10.dp), colors = ButtonDefaults.buttonColors(containerColor = Fc.Accent)) {
+                Text("Ustaw cele według tempa", fontWeight = FontWeight.SemiBold)
+            }
+        }
+
+        SectionTitle("Automatyczne dostrajanie")
+        FcCard(Modifier.fillMaxWidth()) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("Dostrajaj cel kalorii", style = MaterialTheme.typography.titleMedium)
+                    Text(
+                        "Raz w tygodniu aplikacja porównuje zmianę Twojej wagi z tym, co jesz, wylicza realne zapotrzebowanie (uwzględnia aktywność, której nie znamy) i koryguje cel o maks. 150 kcal, żeby utrzymać zaplanowane tempo.",
+                        color = Fc.TextDim, style = MaterialTheme.typography.bodySmall,
+                    )
+                }
+                androidx.compose.material3.Switch(data.goals.autoTune, { on -> vm.saveGoals(data.goals.copy(autoTune = on, weeklyChangeKg = pace.toDouble())) })
+            }
+            Text("Wymaga: ważenia się min. 2× w tygodniu (najlepiej rano) i wpisywania jedzenia w większość dni.", color = Fc.TextDim, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 6.dp))
+            data.goals.lastTunedAt?.let { Text("Ostatnie sprawdzenie: ${java.time.Instant.ofEpochMilli(it).atZone(java.time.ZoneId.systemDefault()).toLocalDate()}", color = Fc.TextDim, style = MaterialTheme.typography.bodySmall) }
+            OutlinedButton(onClick = { vm.maybeAutoTune(force = true) }, modifier = Modifier.fillMaxWidth().padding(top = 8.dp)) { Text("Dostrój teraz") }
         }
 
         SectionTitle("Lokalna AI w aplikacji")
@@ -182,4 +238,10 @@ fun GoalsScreen(vm: AppViewModel) {
             dismissButton = { TextButton(onClick = { pendingImport = null }) { Text("Anuluj") } },
         )
     }
+}
+
+fun paceText(kgPerWeek: Double): String = when {
+    kotlin.math.abs(kgPerWeek) < 0.03 -> "utrzymanie wagi"
+    kgPerWeek < 0 -> "chudnięcie ${(-kgPerWeek).fmt(2)} kg/tydz."
+    else -> "przybieranie ${kgPerWeek.fmt(2)} kg/tydz."
 }
