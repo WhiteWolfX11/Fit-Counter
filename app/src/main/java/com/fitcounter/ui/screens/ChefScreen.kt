@@ -77,6 +77,7 @@ fun ChefScreen(vm: AppViewModel, nav: NavController) {
     var answer by rememberSaveable { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
     var allowMobile by remember { mutableStateOf(false) }
+    var showAdvanced by remember { mutableStateOf(false) }
 
     LaunchedEffect(Unit) { LocalLlm.refresh(context) }
     DisposableEffect(Unit) { onDispose { LocalLlm.release() } }
@@ -167,20 +168,8 @@ fun ChefScreen(vm: AppViewModel, nav: NavController) {
                 if (s is LocalLlm.State.Error) Text("⚠ ${s.message}", color = Fc.Danger, modifier = Modifier.padding(top = 12.dp))
                 SectionTitle("Jednorazowa instalacja modelu (~555 MB)")
                 FcCard(Modifier.fillMaxWidth()) {
-                    Text("Google udostępnia Gemmę po akceptacji licencji, dlatego potrzebny jest darmowy token Hugging Face:",
+                    Text("Asystent potrzebuje modelu AI, który raz pobierze się na telefon. Potem działa bez internetu.",
                         style = MaterialTheme.typography.bodyMedium)
-                    Spacer(Modifier.height(8.dp))
-                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Text("1. Zaloguj się i kliknij „Agree and access repository”.", style = MaterialTheme.typography.bodySmall)
-                        OutlinedButton(onClick = { open(LocalLlm.MODEL_PAGE) }) { Text("Otwórz stronę modelu") }
-                        Text("2. Utwórz token typu „Read” i skopiuj go.", style = MaterialTheme.typography.bodySmall)
-                        OutlinedButton(onClick = { open(LocalLlm.TOKEN_PAGE) }) { Text("Otwórz tokeny") }
-                        Text("3. Wklej token poniżej i pobierz model.", style = MaterialTheme.typography.bodySmall)
-                    }
-                    Spacer(Modifier.height(8.dp))
-                    OutlinedTextField(token, { token = it.trim(); prefs.edit().putString("hf_token", token).apply() },
-                        label = { Text("Token Hugging Face (hf_…)") }, singleLine = true,
-                        visualTransformation = PasswordVisualTransformation(), modifier = Modifier.fillMaxWidth())
                     Spacer(Modifier.height(10.dp))
                     val wifi = LocalLlm.isOnUnmeteredNetwork(context)
                     if (!wifi) {
@@ -188,10 +177,26 @@ fun ChefScreen(vm: AppViewModel, nav: NavController) {
                         TextButton(onClick = { allowMobile = !allowMobile }) { Text(if (allowMobile) "✓ Pobierz mimo to przez dane komórkowe" else "Pobierz mimo to przez dane komórkowe") }
                     }
                     Button(
-                        onClick = { LocalLlm.download(context, token) },
-                        enabled = token.isNotBlank() && (wifi || allowMobile),
-                        modifier = Modifier.fillMaxWidth(), colors = ButtonDefaults.buttonColors(containerColor = Fc.Accent),
-                    ) { Text("Pobierz model") }
+                        onClick = { LocalLlm.download(context) },
+                        enabled = wifi || allowMobile,
+                        modifier = Modifier.fillMaxWidth().height(52.dp), colors = ButtonDefaults.buttonColors(containerColor = Fc.Accent),
+                    ) { Text("Pobierz model", fontWeight = FontWeight.SemiBold) }
+                    Spacer(Modifier.height(6.dp))
+                    Text("Gemma is provided under and subject to the Gemma Terms of Use.", color = Fc.TextDim, style = MaterialTheme.typography.bodySmall)
+                    TextButton(onClick = { open(LocalLlm.TERMS_URL) }) { Text("Warunki użytkowania Gemma") }
+                }
+                Spacer(Modifier.height(10.dp))
+                TextButton(onClick = { showAdvanced = !showAdvanced }) { Text(if (showAdvanced) "Ukryj opcje zaawansowane" else "Opcje zaawansowane") }
+                if (showAdvanced) FcCard(Modifier.fillMaxWidth()) {
+                    Text("Pobranie prosto z Hugging Face (wymaga akceptacji licencji i tokenu „Read”):", style = MaterialTheme.typography.bodySmall)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(vertical = 6.dp)) {
+                        OutlinedButton(onClick = { open(LocalLlm.MODEL_PAGE) }) { Text("Model") }
+                        OutlinedButton(onClick = { open(LocalLlm.TOKEN_PAGE) }) { Text("Tokeny") }
+                    }
+                    OutlinedTextField(token, { token = it.trim(); prefs.edit().putString("hf_token", token).apply() },
+                        label = { Text("Token Hugging Face (hf_…)") }, singleLine = true,
+                        visualTransformation = PasswordVisualTransformation(), modifier = Modifier.fillMaxWidth())
+                    TextButton(onClick = { LocalLlm.download(context, token) }, enabled = token.isNotBlank()) { Text("Pobierz z Hugging Face") }
                 }
                 Spacer(Modifier.height(10.dp))
                 FcCard(Modifier.fillMaxWidth()) {
