@@ -133,7 +133,7 @@ fun ProductDetailScreen(vm: AppViewModel, nav: NavController, productId: Long) {
                     },
                     modifier = Modifier.weight(1f).height(50.dp),
                     colors = ButtonDefaults.buttonColors(containerColor = Fc.Accent),
-                ) { Icon(Icons.Outlined.Inventory2, null); Spacer(Modifier.width(6.dp)); Text(if (stock != null) "Otwórz z zapasu" else "Rozpocznij paczkę") }
+                ) { Icon(Icons.Outlined.Inventory2, null); Spacer(Modifier.width(6.dp)); Text(if (stock != null) "Otwórz" else "Rozpocznij", maxLines = 1) }
                 FilledTonalButton(onClick = { eatNoPackage = true }, modifier = Modifier.weight(1f).height(50.dp)) {
                     Icon(Icons.Outlined.Restaurant, null); Spacer(Modifier.width(6.dp)); Text("Zjadłem")
                 }
