@@ -1,0 +1,50 @@
+name: Model Gemma (jednorazowo)
+
+# Pobiera Gemma 3 1B z Hugging Face (token w sekrecie HF_TOKEN) i publikuje go w wydaniu
+# "model-gemma" tego repo, żeby aplikacja mogła pobrać model bez konta i tokenu.
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/model.yml']
+
+permissions:
+  contents: write
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      FILE: gemma3-1b-it-int4.task
+    steps:
+      - name: Czy model jest już opublikowany?
+        id: chk
+        run: |
+          if gh release view model-gemma -R "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name' 2>/dev/null | grep -qx "$FILE"; then
+            echo "exists=true" >> "$GITHUB_OUTPUT"; echo "Model już jest w wydaniu model-gemma – nic do zrobienia."
+          fi
+      - name: Pobierz z Hugging Face
+        if: steps.chk.outputs.exists != 'true'
+        env:
+          HF_TOKEN: ${{ secrets.HF_TOKEN }}
+        run: |
+          if [ -z "$HF_TOKEN" ]; then echo "::error::Brak sekretu HF_TOKEN (Settings → Secrets → Actions)"; exit 1; fi
+          curl -fL --retry 3 -H "Authorization: Bearer $HF_TOKEN" -o "$FILE" \
+            "https://huggingface.co/litert-community/Gemma3-1B-IT/resolve/main/$FILE"
+          ls -l "$FILE"
+          SIZE=$(stat -c %s "$FILE")
+          if [ "$SIZE" -lt 100000000 ]; then echo "::error::Plik za mały ($SIZE B) – czy licencja Gemma jest zaakceptowana?"; exit 1; fi
+          sha256sum "$FILE" | tee "$FILE.sha256"
+      - name: Opublikuj w wydaniu model-gemma
+        if: steps.chk.outputs.exists != 'true'
+        run: |
+          cat > GEMMA_NOTICE.txt <<'TXT'
+          Gemma is provided under and subject to the Gemma Terms of Use found at ai.google.dev/gemma/terms
+          Prohibited Use Policy: ai.google.dev/gemma/prohibited_use_policy
+          Model: litert-community/Gemma3-1B-IT (gemma3-1b-it-int4.task), redistributed unmodified.
+          TXT
+          gh release delete model-gemma -R "$GITHUB_REPOSITORY" --yes --cleanup-tag 2>/dev/null || true
+          gh release create model-gemma "$FILE" "$FILE.sha256" GEMMA_NOTICE.txt -R "$GITHUB_REPOSITORY" \
+            --target "$GITHUB_SHA" --latest=false --title "Model AI: Gemma 3 1B" \
+            --notes "Lokalny model dla asystenta kuchennego Fit Counter. Aplikacja pobiera go sama. Gemma is provided under and subject to the Gemma Terms of Use found at ai.google.dev/gemma/terms"
