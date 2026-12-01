@@ -399,12 +399,12 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         val day = 24 * 3600 * 1000L
         val now = System.currentTimeMillis()
         val ids = listOf(
-            Product(name = "Płatki owsiane", brand = "Demo", kcal = 372.0, protein = 13.5, fat = 7.0, saturatedFat = 1.2, carbs = 58.7, sugars = 1.1, fiber = 10.0, salt = 0.01, packageWeight = 500.0),
+            Product(name = "Płatki owsiane", brand = "Demo", kcal = 372.0, protein = 13.5, fat = 7.0, saturatedFat = 1.2, carbs = 58.7, sugars = 1.1, fiber = 10.0, salt = 0.01, packageWeight = 500.0, ingredients = "płatki owsiane 100%"),
             Product(name = "Skyr naturalny", brand = "Demo", kcal = 64.0, protein = 11.0, fat = 0.2, saturatedFat = 0.1, carbs = 4.0, sugars = 4.0, fiber = 0.0, salt = 0.1, packageWeight = 450.0),
             Product(name = "Masło orzechowe", brand = "Demo", kcal = 612.0, protein = 25.0, fat = 50.0, saturatedFat = 8.0, carbs = 12.0, sugars = 5.0, fiber = 6.0, salt = 0.6, packageWeight = 350.0),
             Product(name = "Pierś z kurczaka", brand = "Demo", kcal = 98.0, protein = 21.5, fat = 1.3, saturatedFat = 0.4, carbs = 0.0, sugars = 0.0, fiber = 0.0, salt = 0.15, packageWeight = 600.0),
             Product(name = "Ryż basmati", brand = "Demo", kcal = 351.0, protein = 8.0, fat = 0.9, saturatedFat = 0.2, carbs = 77.0, sugars = 0.2, fiber = 1.4, salt = 0.0, packageWeight = 1000.0),
-            Product(name = "Czekolada gorzka 70%", brand = "Demo", kcal = 566.0, protein = 8.4, fat = 41.0, saturatedFat = 25.0, carbs = 33.0, sugars = 28.0, fiber = 11.0, salt = 0.02, packageWeight = 100.0),
+            Product(name = "Czekolada gorzka 70%", brand = "Demo", kcal = 566.0, protein = 8.4, fat = 41.0, saturatedFat = 25.0, carbs = 33.0, sugars = 28.0, fiber = 11.0, salt = 0.02, packageWeight = 100.0, ingredients = "miazga kakaowa, cukier, tłuszcz kakaowy, emulgator: lecytyna sojowa, aromat"),
         ).map { dao.insertProduct(it) }
         val pk1 = dao.insertPackage(FoodPackage(productId = ids[0], weight = 500.0, openedAt = now - 6 * day))
         val pk2 = dao.insertPackage(FoodPackage(productId = ids[1], weight = 450.0, openedAt = now - day))

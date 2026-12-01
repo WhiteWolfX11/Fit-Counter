@@ -34,6 +34,9 @@ adb shell input swipe 160 560 160 100 600; sleep 2; adb exec-out screencap -p > 
 shot products "" 03-products
 adb shell input tap 240 190; sleep 2; adb exec-out screencap -p > screens/03b-products-base.png
 shot "product/1" "" 04-product-package
+adb shell input swipe 160 560 160 60 600; sleep 1; adb shell input swipe 160 560 160 60 600; sleep 2; adb exec-out screencap -p > screens/04b-product-rating.png
+shot "product/6" "" 04c-product-chocolate
+adb shell input swipe 160 560 160 60 600; sleep 1; adb shell input swipe 160 560 160 60 600; sleep 2; adb exec-out screencap -p > screens/04d-chocolate-rating.png
 shot "product/2" "" 05-product-given
 shot "product/7" "" 05b-product-pieces
 shot "product/8" "" 05c-product-byweight

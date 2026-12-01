@@ -73,6 +73,8 @@ import com.fitcounter.data.Product
 import com.fitcounter.data.ProductKind
 import androidx.compose.material3.FilterChip
 import com.fitcounter.logic.LabelParser
+import com.fitcounter.logic.ProductScore
+import com.fitcounter.ui.components.RatingCard
 import com.fitcounter.logic.fmt
 import com.fitcounter.logic.toAmount
 import com.fitcounter.ui.AppViewModel
@@ -111,6 +113,9 @@ fun ProductEditScreen(vm: AppViewModel, nav: NavController, productId: Long, ini
     var pieces by rememberSaveable { mutableStateOf("") }
     var boughtWeight by rememberSaveable { mutableStateOf("") }
     var autoFlowStarted by rememberSaveable { mutableStateOf(false) }
+    var ingredients by rememberSaveable { mutableStateOf("") }
+    var ingBusy by remember { mutableStateOf(false) }
+    var ingInfo by remember { mutableStateOf<String?>(null) }
 
     var ocrBusy by remember { mutableStateOf(false) }
     var ocrInfo by remember { mutableStateOf<String?>(null) }
@@ -132,6 +137,7 @@ fun ProductEditScreen(vm: AppViewModel, nav: NavController, productId: Long, ini
             name = p.name; brand = p.brand; barcode = p.barcode.orEmpty(); weight = p.packageWeight.fmt()
             kind = p.kind; pieces = if (p.pieces > 0) p.pieces.toString() else ""
             imagePath = p.imagePath
+            ingredients = p.ingredients.orEmpty()
             values[F.KCAL] = p.kcal.fmt(); values[F.PROTEIN] = p.protein.fmt(1); values[F.FAT] = p.fat.fmt(1)
             values[F.SAT] = p.saturatedFat.fmt(1); values[F.CARBS] = p.carbs.fmt(1); values[F.SUGARS] = p.sugars.fmt(1)
             values[F.FIBER] = p.fiber.fmt(1); values[F.SALT] = p.salt.fmt(2)
@@ -152,10 +158,29 @@ fun ProductEditScreen(vm: AppViewModel, nav: NavController, productId: Long, ini
             if (parsed.packageWeight != null && weight.isBlank()) weight = parsed.packageWeight.fmt()
             ocrInfo = "Odczytano ${parsed.foundCount} z 8 wartości. Sprawdź i popraw, jeśli trzeba."
             ocrWarnings = parsed.warnings
+            // Skład bywa na tym samym zdjęciu co tabela – wyciągnij go od razu
+            val low = result.rawText.lowercase()
+            if (ingredients.isBlank() && (low.contains("skład") || low.contains("sklad") || low.contains("ingredients") || low.contains("zutaten"))) {
+                ingredients = ProductScore.extractIngredients(result.rawText)
+                if (ingredients.isNotBlank()) ingInfo = "Skład odczytany z tego samego zdjęcia ✓"
+            }
             thenPhoto()
         } catch (t: Throwable) {
             ocrInfo = "Nie udało się odczytać etykiety: ${t.message}"
         } finally { ocrBusy = false }
+    }
+
+    fun processIngredients(uri: Uri) = scope.launch {
+        ingBusy = true; ingInfo = null
+        try {
+            val bmp = withContext(Dispatchers.IO) { ImageUtils.load(context, uri, 2048) } ?: error("Nie można wczytać zdjęcia")
+            val result = LabelOcr.recognize(bmp)
+            val text = ProductScore.extractIngredients(result.rawText)
+            if (text.isBlank()) ingInfo = "Nie znaleziono tekstu składu – spróbuj ostrzejszego zdjęcia."
+            else { ingredients = text; ingInfo = "Skład odczytany. Popraw literówki, jeśli są." }
+        } catch (t: Throwable) {
+            ingInfo = "Nie udało się odczytać składu: ${t.message}"
+        } finally { ingBusy = false }
     }
 
     fun processPhoto(uri: Uri) = scope.launch {
@@ -185,8 +210,11 @@ fun ProductEditScreen(vm: AppViewModel, nav: NavController, productId: Long, ini
         val path = pendingCapture
         if (ok && path != null) {
             val uri = Uri.fromFile(File(path))
-            if (captureTarget == "label") processLabel(uri) { if (isNew && imagePath == null) launchCamera("photo") }
-            else processPhoto(uri)
+            when (captureTarget) {
+                "label" -> processLabel(uri) { if (isNew && imagePath == null) launchCamera("photo") }
+                "ingredients" -> processIngredients(uri)
+                else -> processPhoto(uri)
+            }
         }
     }
     launchCamera = { target ->
@@ -198,7 +226,11 @@ fun ProductEditScreen(vm: AppViewModel, nav: NavController, productId: Long, ini
     }
     var galleryTarget by rememberSaveable { mutableStateOf("") }
     val pickImage = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
-        if (uri != null) { if (galleryTarget == "label") processLabel(uri) {} else processPhoto(uri) }
+        if (uri != null) when (galleryTarget) {
+            "label" -> processLabel(uri) {}
+            "ingredients" -> processIngredients(uri)
+            else -> processPhoto(uri)
+        }
     }
     fun pickFromGallery(target: String) { galleryTarget = target; pickImage.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }
 
@@ -245,6 +277,7 @@ fun ProductEditScreen(vm: AppViewModel, nav: NavController, productId: Long, ini
             kind = kind,
             pieces = if (kind == ProductKind.PIECES) (pieces.toAmount()?.toInt() ?: 0) else 0,
             imagePath = imagePath,
+            ingredients = ingredients.trim().ifBlank { null },
             createdAt = loadedFrom?.createdAt ?: System.currentTimeMillis(),
         )
         val id = vm.saveProduct(p)
@@ -315,8 +348,33 @@ fun ProductEditScreen(vm: AppViewModel, nav: NavController, productId: Long, ini
             OutlinedButton(onClick = { pickFromGallery("photo") }, enabled = !photoBusy) { Icon(Icons.Outlined.PhotoLibrary, "Z galerii") }
         }
 
-        // 4. Dane
-        StepHeader(4, "Sprawdź dane", done = name.isNotBlank() && values[F.KCAL] != null)
+        // 4. Skład
+        StepHeader(4, "Skład – ocena produktu", done = ingredients.isNotBlank())
+        Text("Zrób zdjęcie listy składników. Ocena liczona lokalnie: Nutri-Score + dodatki, cukier, olej palmowy, stopień przetworzenia.", color = Fc.TextDim, style = MaterialTheme.typography.bodySmall)
+        Spacer(Modifier.height(8.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            FilledTonalButton(onClick = { launchCamera("ingredients") }, enabled = !ingBusy, modifier = Modifier.weight(1f)) {
+                Icon(Icons.Outlined.CameraAlt, null); Spacer(Modifier.width(6.dp)); Text("Zdjęcie składu")
+            }
+            OutlinedButton(onClick = { pickFromGallery("ingredients") }, enabled = !ingBusy) { Icon(Icons.Outlined.PhotoLibrary, "Z galerii") }
+        }
+        if (ingBusy) BusyRow("Model czyta skład…")
+        ingInfo?.let { Text(it, color = Fc.Accent, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 6.dp)) }
+        Spacer(Modifier.height(8.dp))
+        OutlinedTextField(ingredients, { ingredients = it }, label = { Text("Skład") }, minLines = 2, maxLines = 6, modifier = Modifier.fillMaxWidth())
+        if (values[F.KCAL] != null) {
+            val preview = Product(
+                name = name, kcal = values[F.KCAL]?.toAmount() ?: 0.0, protein = values[F.PROTEIN]?.toAmount() ?: 0.0,
+                fat = values[F.FAT]?.toAmount() ?: 0.0, saturatedFat = values[F.SAT]?.toAmount() ?: 0.0,
+                carbs = values[F.CARBS]?.toAmount() ?: 0.0, sugars = values[F.SUGARS]?.toAmount() ?: 0.0,
+                fiber = values[F.FIBER]?.toAmount() ?: 0.0, salt = values[F.SALT]?.toAmount() ?: 0.0,
+            )
+            Spacer(Modifier.height(8.dp))
+            RatingCard(ProductScore.rate(preview, ingredients.ifBlank { null }), compact = true)
+        }
+
+        // 5. Dane
+        StepHeader(5, "Sprawdź dane", done = name.isNotBlank() && values[F.KCAL] != null)
         OutlinedTextField(name, { name = it }, label = { Text("Nazwa") }, singleLine = true, modifier = Modifier.fillMaxWidth())
         Spacer(Modifier.height(8.dp))
         OutlinedTextField(brand, { brand = it }, label = { Text("Marka") }, singleLine = true, modifier = Modifier.fillMaxWidth())
