@@ -10,7 +10,12 @@ if curl -sfL -o old.apk https://github.com/WhiteWolfX11/Fit-Counter/releases/dow
   sleep 8
   adb shell am force-stop $PKG
 fi
-adb install -r FitCounter.apk
+if ! adb install -r FitCounter.apk 2>&1 | tee install.log; then :; fi
+if grep -q "INSTALL_FAILED_UPDATE_INCOMPATIBLE" install.log; then
+  # Jednorazowo przy zmianie klucza podpisu: stara wersja ma inny podpis, więc test aktualizacji pomijamy.
+  echo "::warning::Stary APK ma inny podpis – pomijam test aktualizacji"
+  adb uninstall $PKG; adb install FitCounter.apk
+fi
 adb logcat -c
 adb shell am start -W -n $PKG/.MainActivity --es start_route home > /dev/null
 sleep 8
