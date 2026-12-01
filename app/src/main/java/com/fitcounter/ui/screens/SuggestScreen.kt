@@ -63,10 +63,10 @@ fun SuggestScreen(vm: AppViewModel, nav: NavController) {
     var pick by remember { mutableStateOf<Pair<Product, Double>?>(null) }
 
     LaunchedEffect(data.entries, data.products, data.goals) {
-        val candidates = data.products.map { p ->
+        val candidates = data.products.filter { !it.isReadyMeal }.map { p ->
             val pkg = data.openPackageOf(p.id)
             if (pkg != null) Candidate(p, data.usage(pkg).remaining, true)
-            else Candidate(p, minOf(p.packageWeight, 400.0), false)
+            else Candidate(p, if (p.packageWeight > 0) minOf(p.packageWeight, 400.0) else 300.0, false)
         }
         results = withContext(Dispatchers.Default) { Recommender.suggest(remaining, goal, candidates) }
     }

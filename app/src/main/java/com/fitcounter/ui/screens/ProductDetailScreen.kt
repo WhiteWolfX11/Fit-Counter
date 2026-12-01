@@ -56,6 +56,11 @@ import androidx.navigation.NavController
 import coil.compose.AsyncImage
 import com.fitcounter.data.FoodPackage
 import com.fitcounter.data.Product
+import com.fitcounter.data.ProductKind
+import com.fitcounter.ui.components.DateField
+import com.fitcounter.ui.components.dateLabel
+import com.fitcounter.ui.components.expiryColor
+import com.fitcounter.ui.components.expiryText
 import com.fitcounter.logic.PackageUsage
 import com.fitcounter.logic.fmt
 import com.fitcounter.logic.forGrams
@@ -80,7 +85,10 @@ fun ProductDetailScreen(vm: AppViewModel, nav: NavController, productId: Long) {
         if (data.loaded) LaunchedEffect(Unit) { nav.popBackStack() }
         return
     }
-    val pkg = data.openPackageOf(productId)
+    val pkg = data.openPackages.filter { it.productId == productId }.minByOrNull { it.openedAt }
+    val instances = data.instancesOf(productId)
+    var addInstance by remember { mutableStateOf(false) }
+    var editInstance by remember { mutableStateOf<FoodPackage?>(null) }
     var confirmDelete by remember { mutableStateOf(false) }
     var openDialog by remember { mutableStateOf(false) }
     var eatNoPackage by remember { mutableStateOf(false) }
@@ -96,7 +104,16 @@ fun ProductDetailScreen(vm: AppViewModel, nav: NavController, productId: Long) {
         Spacer(Modifier.height(12.dp))
         Text(product.name, style = MaterialTheme.typography.headlineMedium)
         Text(
-            listOfNotNull(product.brand.takeIf { it.isNotBlank() }, "paczka ${product.packageWeight.fmt()} g", product.barcode?.let { "kod $it" }).joinToString(" · "),
+            listOfNotNull(
+                product.brand.takeIf { it.isNotBlank() },
+                when (product.kind) {
+                    ProductKind.BY_WEIGHT -> "na wagę"
+                    ProductKind.PIECES -> "paczka ${product.packageWeight.fmt()} g · ${product.pieces} szt. po ${product.pieceWeight.fmt(1)} g"
+                    ProductKind.READY_MEAL -> "gotowy posiłek · wartości na porcję"
+                    else -> "paczka ${product.packageWeight.fmt()} g"
+                },
+                product.barcode?.let { "kod $it" },
+            ).joinToString(" · "),
             color = Fc.TextDim,
         )
 
@@ -104,18 +121,53 @@ fun ProductDetailScreen(vm: AppViewModel, nav: NavController, productId: Long) {
             PackageSection(vm, product, data.usage(pkg))
         } else {
             Spacer(Modifier.height(16.dp))
+            val stock = instances.firstOrNull { !it.isOpened }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(
-                    onClick = { openDialog = true }, modifier = Modifier.weight(1f).height(50.dp),
+                if (!product.isReadyMeal) Button(
+                    onClick = {
+                        when {
+                            stock != null -> vm.openInstance(stock.id)
+                            product.kind == ProductKind.BY_WEIGHT -> addInstance = true
+                            else -> openDialog = true
+                        }
+                    },
+                    modifier = Modifier.weight(1f).height(50.dp),
                     colors = ButtonDefaults.buttonColors(containerColor = Fc.Accent),
-                ) { Icon(Icons.Outlined.Inventory2, null); Spacer(Modifier.width(6.dp)); Text("Rozpocznij paczkę") }
+                ) { Icon(Icons.Outlined.Inventory2, null); Spacer(Modifier.width(6.dp)); Text(if (stock != null) "Otwórz" else "Rozpocznij", maxLines = 1) }
                 FilledTonalButton(onClick = { eatNoPackage = true }, modifier = Modifier.weight(1f).height(50.dp)) {
                     Icon(Icons.Outlined.Restaurant, null); Spacer(Modifier.width(6.dp)); Text("Zjadłem")
                 }
             }
         }
 
-        SectionTitle("Wartości odżywcze w 100 g")
+        if (!product.isReadyMeal) {
+            SectionTitle("Mam w domu: ${instances.size}") {
+                TextButton(onClick = { addInstance = true }) { Text("+ Dodaj zakup") }
+            }
+            if (instances.isEmpty()) Text("Brak sztuk w zapasie. Dodaj zakup, żeby śledzić daty ważności.", color = Fc.TextDim, style = MaterialTheme.typography.bodySmall)
+            instances.forEach { inst ->
+                val u = data.usage(inst)
+                FcCard(Modifier.fillMaxWidth().padding(bottom = 8.dp), padding = 12.dp, onClick = { editInstance = inst }) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text(
+                                (if (inst.isOpened) "Otwarta · zostało ${u.remaining.fmt()} g" else "W zapasie · ${inst.weight.fmt()} g"),
+                                style = MaterialTheme.typography.bodyMedium,
+                            )
+                            val dates = listOfNotNull(
+                                inst.purchasedAt?.let { "kupiono ${it.dateLabel()}" },
+                                if (inst.isOpened) "otwarto ${inst.openedAt.dateLabel()}" else null,
+                            ).joinToString(" · ")
+                            if (dates.isNotEmpty()) Text(dates, color = Fc.TextDim, style = MaterialTheme.typography.bodySmall)
+                            expiryText(inst.expiresAt)?.let { Text(it, color = expiryColor(inst.expiresAt), style = MaterialTheme.typography.bodySmall) }
+                        }
+                        if (!inst.isOpened) TextButton(onClick = { vm.openInstance(inst.id) }) { Text("Otwórz") }
+                    }
+                }
+            }
+        }
+
+        SectionTitle(if (product.isReadyMeal) "Wartości odżywcze na porcję" else "Wartości odżywcze w 100 g")
         FcCard(Modifier.fillMaxWidth()) {
             NutrRow("Energia", "${product.kcal.fmt()} kcal", Fc.Accent)
             NutrRow("Białko", "${product.protein.fmt(1)} g", Fc.Protein)
@@ -125,9 +177,15 @@ fun ProductDetailScreen(vm: AppViewModel, nav: NavController, productId: Long) {
             NutrRow("  w tym cukry", "${product.sugars.fmt(1)} g", Fc.TextDim)
             NutrRow("Błonnik", "${product.fiber.fmt(1)} g", Fc.Fiber)
             NutrRow("Sól", "${product.salt.fmt(2)} g", Fc.Given)
-            val whole = product.forGrams(product.packageWeight)
-            Spacer(Modifier.height(6.dp))
-            Text("Cała paczka: ${whole.kcal.fmt()} kcal · B ${whole.protein.fmt()} g", color = Fc.TextDim, style = MaterialTheme.typography.bodySmall)
+            if (product.kind == ProductKind.PACKAGE || product.kind == ProductKind.PIECES) {
+                val whole = product.forGrams(product.packageWeight)
+                Spacer(Modifier.height(6.dp))
+                Text("Cała paczka: ${whole.kcal.fmt()} kcal · B ${whole.protein.fmt()} g", color = Fc.TextDim, style = MaterialTheme.typography.bodySmall)
+            }
+            if (product.kind == ProductKind.PIECES) {
+                val one = product.forGrams(product.pieceWeight)
+                Text("1 sztuka: ${one.kcal.fmt()} kcal · B ${one.protein.fmt(1)} g", color = Fc.TextDim, style = MaterialTheme.typography.bodySmall)
+            }
         }
 
         val closed = data.packages.filter { it.productId == productId && !it.isOpen }
@@ -144,6 +202,18 @@ fun ProductDetailScreen(vm: AppViewModel, nav: NavController, productId: Long) {
         Spacer(Modifier.height(32.dp))
     }
 
+    if (addInstance || editInstance != null) {
+        InstanceDialog(
+            product = product, existing = editInstance,
+            onDismiss = { addInstance = false; editInstance = null },
+            onDelete = { id -> vm.deleteInstance(id); editInstance = null },
+        ) { weight, count, bought, expires, opened ->
+            val e = editInstance
+            if (e != null) vm.updateInstance(e.copy(weight = weight, purchasedAt = bought, expiresAt = expires))
+            else vm.addInstance(productId, weight, bought, expires, opened, count)
+            addInstance = false; editInstance = null
+        }
+    }
     if (confirmDelete) {
         AlertDialog(
             onDismissRequest = { confirmDelete = false },
@@ -334,4 +404,46 @@ private fun Legend(label: String, value: String, color: Color, modifier: Modifie
         Text(label, style = MaterialTheme.typography.labelSmall, color = Fc.TextDim)
         Text(value, color = color, fontWeight = FontWeight.SemiBold)
     }
+}
+
+/** Dodanie lub edycja kupionej sztuki: waga, liczba sztuk, data zakupu i ważności. */
+@Composable
+private fun InstanceDialog(
+    product: Product,
+    existing: FoodPackage?,
+    onDismiss: () -> Unit,
+    onDelete: (Long) -> Unit,
+    onSave: (weight: Double, count: Int, bought: Long?, expires: Long?, opened: Boolean) -> Unit,
+) {
+    val byWeight = product.kind == ProductKind.BY_WEIGHT
+    var weight by remember { mutableStateOf((existing?.weight ?: product.packageWeight).takeIf { it > 0 }?.fmt() ?: "") }
+    var count by remember { mutableStateOf("1") }
+    var bought by remember { mutableStateOf(existing?.purchasedAt ?: System.currentTimeMillis()) }
+    var expires by remember { mutableStateOf(existing?.expiresAt) }
+    var opened by remember { mutableStateOf(byWeight) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(if (existing == null) "Dodaj zakup" else "Edytuj sztukę") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    NumberField(weight, { weight = it }, if (byWeight) "Waga kawałka" else "Waga", Modifier.weight(1f), suffix = "g", highlight = byWeight && weight.isBlank())
+                    if (existing == null && !byWeight) NumberField(count, { count = it.filter(Char::isDigit) }, "Ile sztuk", Modifier.weight(0.8f))
+                }
+                DateField("Data zakupu", bought, { bought = it ?: System.currentTimeMillis() }, clearable = false)
+                DateField("Data ważności", expires, { expires = it })
+                if (existing == null) Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("Od razu otwarta", Modifier.weight(1f))
+                    androidx.compose.material3.Switch(opened, { opened = it })
+                }
+                if (existing != null) TextButton(onClick = { onDelete(existing.id) }) { Text("Usuń tę sztukę", color = Fc.Danger) }
+            }
+        },
+        confirmButton = {
+            TextButton(enabled = (weight.toAmount() ?: 0.0) > 0, onClick = {
+                onSave(weight.toAmount() ?: 0.0, count.toIntOrNull() ?: 1, bought, expires, opened)
+            }) { Text("Zapisz") }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Anuluj") } },
+    )
 }

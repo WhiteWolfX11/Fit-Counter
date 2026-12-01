@@ -115,6 +115,28 @@ fun FitApp(vm: AppViewModel, startRoute: String? = null) {
         AppNavHost(nav, vm, Modifier.padding(inner), startRoute)
     }
 
+    val update by vm.update.collectAsStateWithLifecycle()
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    update?.let { u ->
+        AlertDialog(
+            onDismissRequest = { vm.dismissUpdate() },
+            title = { Text("Nowa wersja Fit Counter") },
+            text = {
+                Text(
+                    "Dostępny jest build ${u.versionCode}" + (if (u.channel == "preview") " (wersja testowa)" else "") +
+                        ", a masz ${com.fitcounter.BuildConfig.VERSION_CODE}. Pobierz APK i otwórz go – zainstaluje się jako aktualizacja, dane zostaną."
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    vm.dismissUpdate()
+                    runCatching { ctx.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(u.apkUrl))) }
+                }) { Text("Pobierz") }
+            },
+            dismissButton = { TextButton(onClick = { vm.dismissUpdate() }) { Text("Później") } },
+        )
+    }
+
     overflow?.let { q ->
         AlertDialog(
             onDismissRequest = { vm.answerOverflow(OverflowAnswer.CORRECT) },

@@ -168,6 +168,44 @@ object LabelParser {
         return null
     }
 
+    /** Gramatura z dowolnego tekstu (np. z frontu opakowania: "500 g ℮"). */
+    fun findWeightIn(lines: List<OcrLine>): Double? {
+        val norm = lines.map { it to normalize(it.text) }
+        findWeight(norm)?.let { return it }
+        // samodzielny napis "500 g" / "1 kg" – bierzemy największy (najwyższy) taki napis
+        val re = Regex("(?<![\\d.,])(\\d{1,4}(?:[.,]\\d{1,3})?)\\s*(kg|g|ml|l)\\b")
+        return norm.mapNotNull { (l, t) ->
+            re.find(t)?.let { m ->
+                val v = parseNum(m.groupValues[1]) ?: return@let null
+                val g = if (m.groupValues[2] == "kg" || m.groupValues[2] == "l") v * 1000 else v
+                if (g in 5.0..10000.0) l to g else null
+            }
+        }.maxByOrNull { it.first.height }?.second
+    }
+
+    data class FrontGuess(val name: String?, val brand: String?, val weight: Double?)
+
+    /**
+     * Zgadywanie nazwy i marki z frontu opakowania: największy napis to zwykle nazwa,
+     * krótki duży napis powyżej (logo) – marka.
+     */
+    fun guessFront(lines: List<OcrLine>): FrontGuess {
+        val words = lines.filter { it.text.count(Char::isLetter) >= 2 && !Regex("\\d+\\s*(g|kg|ml|l)\\b", RegexOption.IGNORE_CASE).containsMatchIn(it.text) }
+            .sortedByDescending { it.height }
+        val top = words.take(5)
+        val name = top.firstOrNull()
+        val brand = top.drop(1).firstOrNull { it.text.trim().length <= 22 && it.text.trim().split(Regex("\\s+")).size <= 3 && it.top < (name?.top ?: Int.MAX_VALUE) }
+            ?: top.drop(1).firstOrNull { it.text.trim().length <= 22 }
+        // nazwa może składać się z 2 dużych linii obok siebie (podobna wysokość)
+        val nameLines = if (name == null) emptyList() else top.filter { it !== brand && it.height >= name.height * 0.7 }.take(2).sortedBy { it.top }
+        fun pretty(s: String) = s.trim().lowercase().replaceFirstChar { it.uppercase() }
+        return FrontGuess(
+            name = nameLines.joinToString(" ") { it.text.trim() }.takeIf { it.isNotBlank() }?.let(::pretty),
+            brand = brand?.text?.trim()?.let { b -> if (b == b.uppercase() && b.length > 3) pretty(b) else b },
+            weight = findWeightIn(lines),
+        )
+    }
+
     /** Wersja dla czystego tekstu (bez pozycji) – każda linia osobno. */
     fun parseText(text: String): ParsedLabel =
         parse(text.lines().filter { it.isNotBlank() }.mapIndexed { i, s -> OcrLine(s, 0, i * 20, 400, i * 20 + 16) })

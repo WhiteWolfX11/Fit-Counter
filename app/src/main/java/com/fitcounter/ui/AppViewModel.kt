@@ -8,11 +8,16 @@ import com.fitcounter.data.Entry
 import com.fitcounter.data.EntryKind
 import com.fitcounter.data.FoodPackage
 import com.fitcounter.data.Goals
+import com.fitcounter.data.Backup
+import com.fitcounter.data.MealLog
+import com.fitcounter.data.ProductKind
+import com.fitcounter.data.WeightEntry
 import com.fitcounter.data.Meal
 import com.fitcounter.data.MealItem
 import com.fitcounter.data.Product
 import com.fitcounter.logic.Nutrients
 import com.fitcounter.logic.PackageUsage
+import com.fitcounter.logic.fmt
 import com.fitcounter.logic.forGrams
 import com.fitcounter.logic.startMillis
 import com.fitcounter.logic.usageOf
@@ -36,14 +41,26 @@ data class AppData(
     val meals: List<Meal> = emptyList(),
     val mealItems: List<MealItem> = emptyList(),
     val goals: Goals = Goals(),
+    val mealLogs: List<MealLog> = emptyList(),
+    val weights: List<WeightEntry> = emptyList(),
     val loaded: Boolean = false,
 ) {
     val productsById: Map<Long, Product> by lazy { products.associateBy { it.id } }
-    val openPackages: List<FoodPackage> by lazy { packages.filter { it.isOpen } }
+    /** Otwarte (rozpoczęte) paczki. */
+    val openPackages: List<FoodPackage> by lazy { packages.filter { it.isActiveOpened } }
+    /** Nieotwarte sztuki w zapasie. */
+    val stockPackages: List<FoodPackage> by lazy { packages.filter { it.isOpen && !it.isOpened } }
+    val mealLogsById: Map<Long, MealLog> by lazy { mealLogs.associateBy { it.id } }
+    val latestWeight: WeightEntry? get() = weights.lastOrNull()
 
     fun usage(pkg: FoodPackage): PackageUsage = usageOf(pkg, entries)
+    /** Paczka, do której trafi jedzenie: otwarta albo (gdy brak) nieotwarta z najkrótszym terminem. */
     fun openPackageOf(productId: Long): FoodPackage? =
-        packages.filter { it.productId == productId && it.isOpen }.minByOrNull { it.openedAt }
+        packages.filter { it.productId == productId && it.isActiveOpened }.minByOrNull { it.openedAt }
+            ?: packages.filter { it.productId == productId && it.isOpen }.minWithOrNull(compareBy({ it.expiresAt ?: Long.MAX_VALUE }, { it.openedAt }))
+
+    fun instancesOf(productId: Long) = packages.filter { it.productId == productId && it.isOpen }
+        .sortedWith(compareBy({ if (it.isOpened) 0 else 1 }, { it.expiresAt ?: Long.MAX_VALUE }))
 
     fun itemsOf(mealId: Long) = mealItems.filter { it.mealId == mealId }.sortedBy { it.position }
 
@@ -82,9 +99,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     val data: StateFlow<AppData> = combine(
         combine(dao.products(), dao.packages(), dao.entries()) { p, pk, e -> Triple(p, pk, e) },
-        dao.meals(), dao.mealItems(), dao.goals(),
-    ) { (p, pk, e), m, mi, g ->
-        AppData(p, pk, e, m, mi, g ?: Goals(), loaded = true)
+        combine(dao.meals(), dao.mealItems(), dao.mealLogs()) { m, mi, ml -> Triple(m, mi, ml) },
+        dao.goals(), dao.weights(),
+    ) { (p, pk, e), (m, mi, ml), g, w ->
+        AppData(p, pk, e, m, mi, g ?: Goals(), ml, w, loaded = true)
     }.stateIn(viewModelScope, SharingStarted.Eagerly, AppData())
 
     private val _overflow = MutableStateFlow<OverflowQuestion?>(null)
@@ -114,40 +132,53 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
      * Dodaje zjedzoną ilość. Jeśli produkt ma otwartą paczkę – liczy się do niej.
      * Gdy ilość przekracza zawartość paczki, pyta użytkownika co zrobić. Zwraca false, gdy użytkownik chce poprawić wpis.
      */
-    suspend fun logFood(productId: Long, grams: Double, openNewIfNone: Boolean, kind: Int = EntryKind.EATEN): Boolean {
+    suspend fun logFood(
+        productId: Long, grams: Double, openNewIfNone: Boolean,
+        kind: Int = EntryKind.EATEN, mealLogId: Long? = null,
+    ): Boolean {
         if (grams <= 0) return false
         val product = dao.product(productId) ?: return false
-        var pkg = dao.openPackageFor(productId)
+        var pkg = if (product.isReadyMeal) null else dao.openPackageFor(productId)
         if (pkg == null) {
-            if (!openNewIfNone) {
-                dao.insertEntry(Entry(productId = productId, packageId = null, grams = grams, kind = kind))
+            if (!openNewIfNone || product.isReadyMeal || product.kind == ProductKind.BY_WEIGHT) {
+                dao.insertEntry(Entry(productId = productId, packageId = null, grams = grams, kind = kind, mealLogId = mealLogId))
                 return true
             }
-            val id = dao.insertPackage(FoodPackage(productId = productId, weight = product.packageWeight))
+            val id = dao.insertPackage(FoodPackage(productId = productId, weight = product.packageWeight, purchasedAt = System.currentTimeMillis()))
             pkg = dao.pkg(id)!!
         }
-        return addToPackage(product, pkg, grams, kind)
+        return addToPackage(product, pkg, grams, kind, mealLogId)
     }
 
-    private suspend fun addToPackage(product: Product, pkg: FoodPackage, grams: Double, kind: Int): Boolean {
+    private suspend fun ensureOpened(pkg: FoodPackage): FoodPackage {
+        if (pkg.isOpened) return pkg
+        val opened = pkg.copy(isOpened = true, openedAt = System.currentTimeMillis())
+        dao.updatePackage(opened)
+        return opened
+    }
+
+    private suspend fun addToPackage(product: Product, pkgIn: FoodPackage, grams: Double, kind: Int, mealLogId: Long? = null): Boolean {
+        val pkg = ensureOpened(pkgIn)
         val usage = usageOf(pkg, dao.entriesOfPackage(pkg.id))
         if (grams <= usage.remaining + 0.5) {
-            dao.insertEntry(Entry(productId = product.id, packageId = pkg.id, grams = grams, kind = kind))
+            dao.insertEntry(Entry(productId = product.id, packageId = pkg.id, grams = grams, kind = kind, mealLogId = mealLogId))
             return true
         }
         when (ask(OverflowQuestion(product, usage, grams))) {
             OverflowAnswer.CLOSE_PACKAGE -> {
-                dao.insertEntry(Entry(productId = product.id, packageId = pkg.id, grams = grams, kind = kind))
+                dao.insertEntry(Entry(productId = product.id, packageId = pkg.id, grams = grams, kind = kind, mealLogId = mealLogId))
                 dao.updatePackage(pkg.copy(closedAt = System.currentTimeMillis()))
                 toast("Paczka „${product.name}” zamknięta")
             }
             OverflowAnswer.NEXT_PACKAGE -> {
                 val rest = usage.remaining
-                if (rest > 0) dao.insertEntry(Entry(productId = product.id, packageId = pkg.id, grams = rest, kind = kind))
+                if (rest > 0) dao.insertEntry(Entry(productId = product.id, packageId = pkg.id, grams = rest, kind = kind, mealLogId = mealLogId))
                 dao.updatePackage(pkg.copy(closedAt = System.currentTimeMillis()))
-                val newId = dao.insertPackage(FoodPackage(productId = product.id, weight = product.packageWeight))
-                dao.insertEntry(Entry(productId = product.id, packageId = newId, grams = grams - rest, kind = kind))
-                toast("Stara paczka zamknięta, otwarto nową")
+                // kolejna paczka: najpierw z zapasu, a jak brak – nowa
+                val next = dao.openPackageFor(product.id)?.let { ensureOpened(it) }
+                val newId = next?.id ?: dao.insertPackage(FoodPackage(productId = product.id, weight = product.packageWeight, purchasedAt = System.currentTimeMillis()))
+                dao.insertEntry(Entry(productId = product.id, packageId = newId, grams = grams - rest, kind = kind, mealLogId = mealLogId))
+                toast(if (next != null) "Stara paczka zamknięta, otwarto paczkę z zapasu" else "Stara paczka zamknięta, otwarto nową")
             }
             OverflowAnswer.CORRECT -> return false
         }
@@ -208,9 +239,90 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun openPackage(productId: Long, weight: Double) = viewModelScope.launch {
-        if (dao.openPackageFor(productId) != null) { toast("Ten produkt ma już otwartą paczkę"); return@launch }
-        dao.insertPackage(FoodPackage(productId = productId, weight = weight))
+        val existing = dao.openPackageFor(productId)
+        if (existing?.isOpened == true) { toast("Ten produkt ma już otwartą paczkę"); return@launch }
+        if (existing != null) { ensureOpened(existing); toast("Otwarto paczkę z zapasu"); return@launch }
+        dao.insertPackage(FoodPackage(productId = productId, weight = weight, purchasedAt = System.currentTimeMillis()))
         toast("Rozpoczęto paczkę")
+    }
+
+    /** Dodaje kupioną sztukę (instancję) do zapasu albo od razu otwartą. */
+    fun addInstance(productId: Long, weight: Double, purchasedAt: Long?, expiresAt: Long?, opened: Boolean, count: Int = 1) = viewModelScope.launch {
+        repeat(count.coerceIn(1, 50)) {
+            dao.insertPackage(
+                FoodPackage(
+                    productId = productId, weight = weight, isOpened = opened && it == 0,
+                    purchasedAt = purchasedAt, expiresAt = expiresAt,
+                )
+            )
+        }
+        toast(if (count > 1) "Dodano $count sztuk" else if (opened) "Dodano i otwarto" else "Dodano do zapasu")
+    }
+
+    fun openInstance(pkgId: Long) = viewModelScope.launch { dao.pkg(pkgId)?.let { ensureOpened(it); toast("Otwarto") } }
+
+    fun updateInstance(p: FoodPackage) = viewModelScope.launch { dao.updatePackage(p) }
+
+    /** Usuwa sztukę z zapasu (np. dodana przez pomyłkę). Wpisy zostają w historii bez paczki. */
+    fun deleteInstance(pkgId: Long) = viewModelScope.launch {
+        val pkg = dao.pkg(pkgId) ?: return@launch
+        val entries = dao.entriesOfPackage(pkgId)
+        if (entries.isEmpty()) dao.deletePackage(pkg) else dao.updatePackage(pkg.copy(closedAt = System.currentTimeMillis()))
+    }
+
+    // ---------------------------------------------------------------- Zjedzone posiłki
+
+    suspend fun startMealLog(name: String, mealId: Long?): Long = dao.insertMealLog(MealLog(mealId = mealId, name = name))
+
+    fun deleteMealLog(id: Long) = viewModelScope.launch {
+        dao.entriesOfMealLog(id).forEach { dao.deleteEntry(it) }
+        dao.deleteMealLog(id)
+    }
+
+    fun renameMealLog(log: MealLog) = viewModelScope.launch { dao.updateMealLog(log) }
+
+    // ---------------------------------------------------------------- Aktualizacje
+
+    private val prefs = app.getSharedPreferences("settings", android.content.Context.MODE_PRIVATE)
+    private val _update = MutableStateFlow<com.fitcounter.data.UpdateChecker.Update?>(null)
+    val update: StateFlow<com.fitcounter.data.UpdateChecker.Update?> = _update.asStateFlow()
+    private val _previewChannel = MutableStateFlow(prefs.getBoolean("preview_channel", true))
+    val previewChannel: StateFlow<Boolean> = _previewChannel.asStateFlow()
+
+    fun setPreviewChannel(on: Boolean) { prefs.edit().putBoolean("preview_channel", on).apply(); _previewChannel.value = on }
+
+    fun checkForUpdates(manual: Boolean) = viewModelScope.launch {
+        val u = com.fitcounter.data.UpdateChecker.check(_previewChannel.value)
+        if (u != null) _update.value = u else if (manual) toast("Masz najnowszą wersję (build ${com.fitcounter.BuildConfig.VERSION_CODE})")
+    }
+
+    fun dismissUpdate() { _update.value = null }
+
+    // ---------------------------------------------------------------- Waga
+
+    fun addWeight(kg: Double) = viewModelScope.launch { dao.insertWeight(WeightEntry(kg = kg)); toast("Zapisano wagę ${kg.fmt(1)} kg") }
+    fun deleteWeight(w: WeightEntry) = viewModelScope.launch { dao.deleteWeight(w) }
+
+    // ---------------------------------------------------------------- Kopia zapasowa
+
+    fun exportBackup(uri: android.net.Uri, full: Boolean) = viewModelScope.launch {
+        val ctx = getApplication<Application>()
+        val msg = runCatching {
+            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                ctx.contentResolver.openOutputStream(uri)!!.use { Backup.export(ctx, it, full) }
+            }
+        }.getOrElse { "Błąd eksportu: ${it.message}" }
+        toast(msg)
+    }
+
+    fun importBackup(uri: android.net.Uri) = viewModelScope.launch {
+        val ctx = getApplication<Application>()
+        val msg = runCatching {
+            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                ctx.contentResolver.openInputStream(uri)!!.use { Backup.import(ctx, it) }
+            }
+        }.getOrElse { "Błąd importu: ${it.message}" }
+        toast(msg)
     }
 
     fun updatePackageWeight(pkgId: Long, weight: Double) = viewModelScope.launch {
@@ -278,6 +390,19 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         dao.insertEntry(Entry(productId = ids[1], packageId = pk2, grams = 150.0, timestamp = now - 3600_000))
         dao.insertEntry(Entry(productId = ids[1], packageId = pk2, grams = 50.0, timestamp = now - 1800_000, kind = EntryKind.GIVEN))
         dao.insertEntry(Entry(productId = ids[0], packageId = pk1, grams = 50.0, timestamp = now - 3000_000))
+        // v0.2: produkty na sztuki, na wagę, zapas z datą ważności, gotowy posiłek, posiłek w historii, waga
+        val bread = dao.insertProduct(Product(name = "Chleb żytni", brand = "Demo", kcal = 230.0, protein = 6.5, fat = 1.5, carbs = 45.0, sugars = 2.5, fiber = 6.0, salt = 1.1, packageWeight = 500.0, kind = ProductKind.PIECES, pieces = 14))
+        val ham = dao.insertProduct(Product(name = "Szynka z indyka", brand = "Demo", kcal = 105.0, protein = 20.0, fat = 2.5, carbs = 1.0, sugars = 0.5, salt = 2.0, packageWeight = 0.0, kind = ProductKind.BY_WEIGHT))
+        val burger = dao.insertProduct(Product(name = "Zestaw burger + frytki", brand = "Fast food", kcal = 1050.0, protein = 38.0, fat = 50.0, carbs = 110.0, sugars = 12.0, fiber = 8.0, salt = 4.2, packageWeight = 100.0, kind = ProductKind.READY_MEAL))
+        val breadPkg = dao.insertPackage(FoodPackage(productId = bread, weight = 500.0, openedAt = now - day, purchasedAt = now - day, expiresAt = now + 3 * day))
+        dao.insertPackage(FoodPackage(productId = ham, weight = 230.0, isOpened = false, purchasedAt = now - day, expiresAt = now + 2 * day))
+        dao.insertPackage(FoodPackage(productId = ids[1], weight = 450.0, isOpened = false, purchasedAt = now - day, expiresAt = now + 9 * day))
+        dao.insertEntry(Entry(productId = burger, grams = 100.0, timestamp = now - 3 * day + 5 * 3600_000))
+        val log = dao.insertMealLog(MealLog(name = "Kanapki", timestamp = now - 2400_000))
+        dao.insertEntry(Entry(productId = bread, packageId = breadPkg, grams = 500.0 / 14 * 3, timestamp = now - 2400_000, mealLogId = log))
+        dao.insertEntry(Entry(productId = ids[3], grams = 60.0, timestamp = now - 2400_000, mealLogId = log))
+        for (d in 20 downTo 0 step 2) dao.insertWeight(WeightEntry(timestamp = now - d * day, kg = 84.0 - (20 - d) * 0.06 + (d % 3) * 0.2))
+
         val mealId = dao.insertMeal(Meal(name = "Owsianka"))
         dao.insertMealItems(listOf(
             MealItem(mealId = mealId, productId = ids[0], grams = 60.0, position = 0),
