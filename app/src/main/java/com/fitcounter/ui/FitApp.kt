@@ -33,6 +33,7 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import com.fitcounter.logic.fmt
+import com.fitcounter.ui.screens.ChefScreen
 import com.fitcounter.ui.screens.GoalsScreen
 import com.fitcounter.ui.screens.HistoryScreen
 import com.fitcounter.ui.screens.HomeScreen
@@ -55,6 +56,7 @@ object Routes {
     const val GOALS = "goals"
     const val SUGGEST = "suggest"
     const val HISTORY = "history"
+    const val CHEF = "chef"
     fun log(productId: Long = 0) = "log?productId=$productId"
     fun product(id: Long) = "product/$id"
     fun editProduct(id: Long = 0, barcode: String = "") = "editProduct?id=$id&barcode=$barcode"
@@ -172,6 +174,7 @@ private fun AppNavHost(nav: NavHostController, vm: AppViewModel, modifier: Modif
         composable(Routes.GOALS) { GoalsScreen(vm) }
         composable(Routes.SUGGEST) { SuggestScreen(vm, nav) }
         composable(Routes.HISTORY) { HistoryScreen(vm, nav) }
+        composable(Routes.CHEF) { ChefScreen(vm, nav) }
         composable(
             "log?productId={productId}",
             arguments = listOf(navArgument("productId") { type = NavType.LongType; defaultValue = 0L }),

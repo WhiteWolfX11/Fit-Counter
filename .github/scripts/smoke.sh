@@ -40,6 +40,8 @@ adb shell input swipe 160 560 160 60 600; sleep 1; adb shell input swipe 160 560
 shot "product/2" "" 05-product-given
 shot "product/7" "" 05b-product-pieces
 shot "product/8" "" 05c-product-byweight
+shot suggest "" 05d-suggest
+shot chef "" 05e-chef
 shot history "" 15-history
 shot "log?productId=0" "" 06-log
 shot meals "" 07-meals
