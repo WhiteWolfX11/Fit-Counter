@@ -3,7 +3,7 @@ package com.fitcounter.logic
 import kotlin.math.roundToInt
 
 /** Produkt, który użytkownik ma w domu (do promptu). */
-data class PantryItem(val name: String, val grams: Double, val daysToExpiry: Long?, val opened: Boolean)
+data class PantryItem(val name: String, val grams: Double, val daysToExpiry: Long?, val opened: Boolean, val kcal100: Double? = null)
 
 enum class ChefMode { COOK, SHOP }
 
@@ -25,26 +25,31 @@ object ChefPrompt {
                         append(when { d < 0 -> "przeterminowane"; d == 0L -> "ważne do dziś"; d <= 3 -> "ważne jeszcze $d dni"; else -> "ważne $d dni" })
                     }
                     if (i.opened) append(", otwarte")
+                    i.kcal100?.let { append(", ").append(it.roundToInt()).append(" kcal/100 g") }
                     append(")")
                 }
             }
 
-    fun build(mode: ChefMode, items: List<PantryItem>, kcalLeft: Double, proteinLeft: Double, extra: String = ""): String {
+    fun build(mode: ChefMode, items: List<PantryItem>, kcalLeft: Double, proteinLeft: Double, extra: String = ""): String =
+        "<start_of_turn>user\n${plain(mode, items, kcalLeft, proteinLeft, extra)}<end_of_turn>\n<start_of_turn>model\n"
+
+    /** Prompt bez szablonu Gemmy – dla Gemini API. */
+    fun plain(mode: ChefMode, items: List<PantryItem>, kcalLeft: Double, proteinLeft: Double, extra: String = ""): String {
         val pantry = pantryLines(items).joinToString("\n").ifBlank { "- (brak produktów)" }
         val goal = "Do dziennego celu zostało ok. ${kcalLeft.coerceAtLeast(0.0).roundToInt()} kcal i ${proteinLeft.coerceAtLeast(0.0).roundToInt()} g białka."
         val task = when (mode) {
-            ChefMode.COOK -> """Zaproponuj 2 proste posiłki, które da się przygotować głównie z tych produktów. Najpierw wykorzystaj produkty z krótką datą ważności.
+            ChefMode.COOK -> """Zaproponuj 2 proste, realne posiłki, które da się przygotować głównie z tych produktów. Nie musisz używać wszystkich – łącz tylko to, co do siebie pasuje; możesz dodać podstawy typu sól, przyprawy, olej. Najpierw wykorzystaj produkty z krótką datą ważności.
 Dla każdego posiłku podaj: nazwę, listę składników z gramaturą, 3–4 krótkie kroki przygotowania i szacunkowe kcal."""
             ChefMode.SHOP -> """Zaproponuj krótką listę zakupów (maks. 6 pozycji), która pozwoli zrobić z tych produktów zdrowe, sycące posiłki z dużą ilością białka.
 Przy każdej pozycji napisz w jednym zdaniu, do czego się przyda."""
         }
         val user = buildString {
-            append("Jesteś pomocnym asystentem kulinarnym. Odpowiadaj po polsku, krótko i konkretnie.\n\n")
+            append("Jesteś pomocnym asystentem kulinarnym. Odpowiadaj po polsku, krótko i konkretnie. Nie używaj formatowania Markdown (bez gwiazdek i nagłówków), tylko zwykły tekst z myślnikami. Kalorie licz realnie na podstawie gramatury.\n\n")
             append("Produkty, które mam w domu:\n").append(pantry).append("\n\n")
             append(goal).append("\n\n")
             append(task)
             if (extra.isNotBlank()) append("\nDodatkowe życzenie: ").append(extra.trim())
         }
-        return "<start_of_turn>user\n$user<end_of_turn>\n<start_of_turn>model\n"
+        return user
     }
 }

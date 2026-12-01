@@ -20,4 +20,10 @@ class ChefPromptTest {
         assertTrue(p.contains("- Ryż (500 g, otwarte)"))
         assertTrue(p.contains("800 kcal"))
     }
+
+    @Test fun plainPromptForGeminiHasNoTemplateAndKcal() {
+        val p = ChefPrompt.plain(ChefMode.COOK, listOf(PantryItem("Ryż", 500.0, null, false, 351.0)), 800.0, 60.0)
+        assertTrue(!p.contains("<start_of_turn>"))
+        assertTrue(p.contains("- Ryż (500 g, 351 kcal/100 g)"))
+    }
 }

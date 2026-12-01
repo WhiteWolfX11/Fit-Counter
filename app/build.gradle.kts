@@ -17,25 +17,28 @@ android {
         versionCode = (System.getenv("GITHUB_RUN_NUMBER") ?: "1").toInt()
         versionName = "0.1." + (System.getenv("GITHUB_RUN_NUMBER") ?: "0")
         ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a", "x86_64") }
+        // Klucz Gemini tylko z sekretu CI (GEMINI_API_KEY); lokalnie pusty → asystent online wyłączony.
+        buildConfigField("String", "GEMINI_API_KEY", "\"" + (System.getenv("GEMINI_API_KEY") ?: "") + "\"")
     }
 
+    // Klucz podpisu tylko z sekretów CI (SIGNING_STORE_FILE + SIGNING_PASSWORD) – nigdy w repo.
+    val releaseStore = System.getenv("SIGNING_STORE_FILE")?.let { file(it) }?.takeIf { it.exists() }
     signingConfigs {
-        // Stały klucz testowy, żeby kolejne wersje instalowały się jako aktualizacja (bez utraty danych).
-        create("shared") {
-            storeFile = file("fitcounter-test.keystore")
-            storePassword = "fitcounter"
+        if (releaseStore != null) create("release") {
+            storeFile = releaseStore
+            storePassword = System.getenv("SIGNING_PASSWORD")
             keyAlias = "fitcounter"
-            keyPassword = "fitcounter"
+            keyPassword = System.getenv("SIGNING_PASSWORD")
         }
     }
 
     buildTypes {
         debug {
-            signingConfig = signingConfigs.getByName("shared")
+            signingConfig = signingConfigs.findByName("release") ?: signingConfigs.getByName("debug")
         }
         release {
             isMinifyEnabled = false
-            signingConfig = signingConfigs.getByName("shared")
+            signingConfig = signingConfigs.findByName("release") ?: signingConfigs.getByName("debug")
         }
     }
     compileOptions {
