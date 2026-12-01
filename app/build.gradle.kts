@@ -19,23 +19,25 @@ android {
         ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a", "x86_64") }
     }
 
+    // Klucz podpisu tylko z sekretów CI (SIGNING_STORE_FILE + SIGNING_PASSWORD) – nigdy w repo.
+    val releaseStore = System.getenv("SIGNING_STORE_FILE")?.let { file(it) }?.takeIf { it.exists() }
     signingConfigs {
-        // Stały klucz testowy, żeby kolejne wersje instalowały się jako aktualizacja (bez utraty danych).
-        create("shared") {
-            storeFile = file("fitcounter-test.keystore")
-            storePassword = "fitcounter"
+        if (releaseStore != null) create("release") {
+            storeFile = releaseStore
+            storePassword = System.getenv("SIGNING_PASSWORD")
             keyAlias = "fitcounter"
-            keyPassword = "fitcounter"
+            keyPassword = System.getenv("SIGNING_PASSWORD")
         }
+    }
     }
 
     buildTypes {
         debug {
-            signingConfig = signingConfigs.getByName("shared")
+            signingConfig = signingConfigs.findByName("release") ?: signingConfigs.getByName("debug")
         }
         release {
             isMinifyEnabled = false
-            signingConfig = signingConfigs.getByName("shared")
+            signingConfig = signingConfigs.findByName("release") ?: signingConfigs.getByName("debug")
         }
     }
     compileOptions {
